@@ -1,6 +1,6 @@
 module github.com/ory/x/randx/strength
 
-go 1.26
+go 1.27.0
 
 replace github.com/ory/x => ../..
 

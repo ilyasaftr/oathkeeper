@@ -1,6 +1,6 @@
 module github.com/ory/rpctest
 
-go 1.26
+go 1.27.0
 
 tool (
 	connectrpc.com/connect/cmd/protoc-gen-connect-go
