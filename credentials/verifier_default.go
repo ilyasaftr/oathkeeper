@@ -185,7 +185,7 @@ func scope(claims map[string]interface{}) ([]string, string) {
 // verifyMLDSA handles ML-DSA-44 tokens. handled=false means the token is
 // not ML-DSA-44 and the classical path should run.
 func (v *VerifierDefault) verifyMLDSA(ctx context.Context, token string, r *ValidationContext) (*jwt.Token, bool, error) {
-	jws, err := jose.ParseSigned(token, []jose.SignatureAlgorithm{jose.MLDSA44})
+	jws, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{jose.MLDSA44})
 	if err != nil {
 		return nil, false, nil
 	}
