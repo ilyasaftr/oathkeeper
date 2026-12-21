@@ -43,10 +43,51 @@ func BearerTokenFromRequest(r *http.Request, tokenLocation *BearerTokenLocation)
 }
 
 func DefaultBearerTokenFromRequest(r *http.Request) string {
-	token := r.Header.Get(defaultAuthorizationHeader)
-	split := strings.SplitN(token, " ", 2)
-	if len(split) != 2 || !strings.EqualFold(strings.ToLower(split[0]), "bearer") {
+	return authorizationTokenFromRequest(r, "bearer")
+}
+
+// AuthorizationTokenFromRequest is BearerTokenFromRequest plus the RFC 9449
+// DPoP authorization scheme: when the token comes from the Authorization
+// header, both "Bearer <token>" and "DPoP <token>" are accepted and the
+// token is returned without its scheme. Custom token locations behave
+// exactly as in BearerTokenFromRequest.
+//
+// Accepting the scheme here does not enforce sender constraining: the
+// original Authorization header is forwarded verbatim to the session store
+// (see AuthenticatorBearerTokenConfiguration), and the session store is
+// responsible for rejecting a DPoP-bound token presented as Bearer (and
+// vice versa) with a WWW-Authenticate challenge.
+func AuthorizationTokenFromRequest(r *http.Request, tokenLocation *BearerTokenLocation) string {
+	if tokenLocation == nil {
+		return DefaultAuthorizationTokenFromRequest(r)
+	}
+	if tokenLocation.Header != nil {
+		if *tokenLocation.Header == defaultAuthorizationHeader {
+			return DefaultAuthorizationTokenFromRequest(r)
+		}
+		return r.Header.Get(*tokenLocation.Header)
+	}
+	if tokenLocation.QueryParameter == nil && tokenLocation.Cookie == nil {
+		return DefaultAuthorizationTokenFromRequest(r)
+	}
+	return BearerTokenFromRequest(r, tokenLocation)
+}
+
+// DefaultAuthorizationTokenFromRequest returns the token from an
+// Authorization header carrying either the Bearer or the DPoP scheme.
+func DefaultAuthorizationTokenFromRequest(r *http.Request) string {
+	return authorizationTokenFromRequest(r, "bearer", "dpop")
+}
+
+func authorizationTokenFromRequest(r *http.Request, schemes ...string) string {
+	split := strings.SplitN(r.Header.Get(defaultAuthorizationHeader), " ", 2)
+	if len(split) != 2 {
 		return ""
 	}
-	return split[1]
+	for _, scheme := range schemes {
+		if strings.EqualFold(split[0], scheme) {
+			return split[1]
+		}
+	}
+	return ""
 }

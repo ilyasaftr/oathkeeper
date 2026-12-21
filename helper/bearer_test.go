@@ -103,3 +103,36 @@ func TestBearerTokenFromRequest(t *testing.T) {
 		assert.Equal(t, "body", string(b))
 	})
 }
+
+func TestAuthorizationTokenFromRequest(t *testing.T) {
+	for _, tc := range []struct {
+		d        string
+		header   string
+		location *helper.BearerTokenLocation
+		expected string
+	}{
+		{d: "bearer scheme", header: "Bearer abc", expected: "abc"},
+		{d: "dpop scheme", header: "DPoP abc", expected: "abc"},
+		{d: "dpop scheme lowercase", header: "dpop abc", expected: "abc"},
+		{d: "unknown scheme", header: "Basic abc", expected: ""},
+		{d: "no scheme", header: "abc", expected: ""},
+		{d: "empty token", header: "DPoP ", expected: ""},
+	} {
+		t.Run("case="+tc.d, func(t *testing.T) {
+			request := &http.Request{Header: http.Header{defaultHeaderName: {tc.header}}}
+			assert.Equal(t, tc.expected, helper.AuthorizationTokenFromRequest(request, tc.location))
+		})
+	}
+
+	t.Run("case=custom header location is unchanged", func(t *testing.T) {
+		customHeaderName := "Custom-Auth-Header"
+		request := &http.Request{Header: http.Header{customHeaderName: {"DPoP abc"}}}
+		location := &helper.BearerTokenLocation{Header: &customHeaderName}
+		assert.Equal(t, "DPoP abc", helper.AuthorizationTokenFromRequest(request, location))
+	})
+
+	t.Run("case=bearer-only extraction still rejects the dpop scheme", func(t *testing.T) {
+		request := &http.Request{Header: http.Header{defaultHeaderName: {"DPoP abc"}}}
+		assert.Empty(t, helper.BearerTokenFromRequest(request, nil))
+	})
+}
