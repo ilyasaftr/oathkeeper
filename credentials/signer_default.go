@@ -6,7 +6,9 @@ package credentials
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/mldsa"
 	"crypto/rsa"
+	"encoding/json"
 	"net/url"
 	"reflect"
 
@@ -30,6 +32,27 @@ func (s *DefaultSigner) Sign(ctx context.Context, location *url.URL, claims jwt.
 	key, id, err := s.key(ctx, location)
 	if err != nil {
 		return "", err
+	}
+
+	// ML-DSA-44 (RFC 9964 AKP) has no golang-jwt signing method; sign via
+	// go-jose, which already parsed the AKP JWKS.
+	if key.Algorithm == string(jose.MLDSA44) {
+		signer, err := jose.NewSigner(
+			jose.SigningKey{Algorithm: jose.MLDSA44, Key: key.Key},
+			(&jose.SignerOptions{}).WithHeader("kid", id).WithType("JWT"),
+		)
+		if err != nil {
+			return "", errors.WithStack(err)
+		}
+		payload, err := json.Marshal(claims)
+		if err != nil {
+			return "", errors.WithStack(err)
+		}
+		obj, err := signer.Sign(payload)
+		if err != nil {
+			return "", errors.WithStack(err)
+		}
+		return obj.CompactSerialize()
 	}
 
 	method := jwt.GetSigningMethod(key.Algorithm)
@@ -62,6 +85,11 @@ func (s *DefaultSigner) key(ctx context.Context, location *url.URL) (*jose.JSONW
 	var kid string
 	for _, key := range keys[0].Keys {
 		switch key.Key.(type) {
+		case *mldsa.PrivateKey:
+			pk = key
+		case *mldsa.PublicKey:
+			kid = key.KeyID
+
 		case ed25519.PrivateKey:
 			pk = key
 		case ed25519.PublicKey:
