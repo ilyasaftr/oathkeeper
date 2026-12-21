@@ -1,6 +1,6 @@
 module github.com/ory/oathkeeper
 
-go 1.27.0
+go 1.27.5
 
 replace (
 	github.com/ory/rpctest => ./middleware/rpctest
