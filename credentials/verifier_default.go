@@ -6,11 +6,15 @@ package credentials
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/mldsa"
 	"crypto/rsa"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/go-jose/go-jose/v4"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/pkg/errors"
 
@@ -38,6 +42,17 @@ func (v *VerifierDefault) Verify(
 	token string,
 	r *ValidationContext,
 ) (*jwt.Token, error) {
+	// ML-DSA-44 tokens cannot be parsed by golang-jwt; verify via go-jose
+	// when the caller allowlisted the algorithm.
+	if slices.Contains(r.Algorithms, string(jose.MLDSA44)) {
+		if t, handled, err := v.verifyMLDSA(ctx, token, r); handled {
+			if err != nil {
+				return nil, err
+			}
+			return t, nil
+		}
+	}
+
 	// Parse the token.
 	t, err := jwt.ParseWithClaims(token, jwt.MapClaims{}, func(token *jwt.Token) (interface{}, error) {
 		if !slices.Contains(r.Algorithms, fmt.Sprintf("%s", token.Header["alg"])) {
@@ -165,4 +180,52 @@ func scope(claims map[string]interface{}) ([]string, string) {
 	default:
 		return []string{}, key
 	}
+}
+
+// verifyMLDSA handles ML-DSA-44 tokens. handled=false means the token is
+// not ML-DSA-44 and the classical path should run.
+func (v *VerifierDefault) verifyMLDSA(ctx context.Context, token string, r *ValidationContext) (*jwt.Token, bool, error) {
+	jws, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{jose.MLDSA44})
+	if err != nil {
+		return nil, false, nil
+	}
+	if len(jws.Signatures) != 1 {
+		return nil, true, herodot.ErrBadRequest().WithReason("The JSON Web Token must contain exactly one signature.")
+	}
+	kid := jws.Signatures[0].Header.KeyID
+	if kid == "" {
+		return nil, true, herodot.ErrBadRequest().WithReason("The JSON Web Token must contain a kid header value but did not.")
+	}
+	key, err := v.r.CredentialsFetcher().ResolveKey(ctx, r.KeyURLs, kid, "sig")
+	if err != nil {
+		return nil, true, err
+	}
+	pub := key.Public()
+	if _, ok := pub.Key.(*mldsa.PublicKey); !ok {
+		return nil, true, herodot.ErrBadRequest().WithReason("The signing key algorithm does not match the algorithm from the token header.")
+	}
+	payload, err := jws.Verify(pub.Key)
+	if err != nil {
+		return nil, true, herodot.ErrUnauthorized().WithReason("JSON Web Token signature is invalid.")
+	}
+	claims := jwt.MapClaims{}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return nil, true, herodot.ErrBadRequest().WithReason("Unable to decode JSON Web Token claims.")
+	}
+	parsedClaims := jwtx.ParseMapStringInterfaceClaims(claims)
+	for _, audience := range r.Audiences {
+		if !slices.Contains(parsedClaims.Audience, audience) {
+			return nil, true, herodot.ErrUnauthorized().WithReasonf("Token audience %v is not intended for target audience %s.", parsedClaims.Audience, audience)
+		}
+	}
+	if len(r.Issuers) > 0 && !slices.Contains(r.Issuers, parsedClaims.Issuer) {
+		return nil, true, herodot.ErrUnauthorized().WithReasonf("Token issuer does not match any trusted issuer %s.", parsedClaims.Issuer)
+	}
+	if exp, err := claims.GetExpirationTime(); err == nil && exp != nil && exp.Before(time.Now()) {
+		return nil, true, herodot.ErrUnauthorized().WithReason("JSON Web Token is expired.")
+	}
+	s, k := scope(claims)
+	delete(claims, k)
+	claims["scp"] = s
+	return &jwt.Token{Raw: token, Method: jwt.SigningMethodNone, Header: map[string]interface{}{"alg": string(jose.MLDSA44), "kid": kid}, Claims: claims, Valid: true}, true, nil
 }
