@@ -125,6 +125,17 @@ func (p *Proxy) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func (p *Proxy) Rewrite(r *httputil.ProxyRequest) {
+	// Stash the forwarded headers in the context before they are stripped
+	// from the outbound request below. The redirect error handler can use
+	// them for return_to when a rule explicitly opts in via
+	// trust_forwarded_headers (for example where Envoy overwrites them),
+	// without trusting them for rule matching or forwarding them upstream.
+	*r.Out = *r.Out.WithContext(pe.WithForwardedHeaders(r.Out.Context(), pe.ForwardedHeaders{
+		Proto: r.In.Header.Get("X-Forwarded-Proto"),
+		Host:  r.In.Header.Get("X-Forwarded-Host"),
+		Uri:   r.In.Header.Get("X-Forwarded-Uri"),
+	}))
+
 	if p.d.Config().ProxyTrustForwardedHeaders() {
 		for _, h := range []string{
 			"X-Forwarded-Host",

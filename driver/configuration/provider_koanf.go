@@ -387,6 +387,10 @@ func (v *KoanfProvider) ProxyTrustForwardedHeaders() bool {
 	return v.source.Bool(ProxyTrustForwardedHeaders)
 }
 
+func (v *KoanfProvider) APITrustForwardedHeaders() bool {
+	return v.source.Bool(APITrustForwardedHeaders)
+}
+
 func (v *KoanfProvider) AuthenticatorConfig(id string, override json.RawMessage, dest interface{}) error {
 	return v.PipelineConfig("authenticators", id, override, dest)
 }

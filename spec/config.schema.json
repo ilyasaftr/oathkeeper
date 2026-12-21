@@ -226,6 +226,12 @@
           "enum": [301, 302],
           "default": 302
         },
+        "trust_forwarded_headers": {
+          "title": "Trust X-Forwarded Headers for return_to",
+          "description": "Build the return_to URL from the X-Forwarded-Proto, X-Forwarded-Host, and X-Forwarded-Uri headers. Only enable this for rules where a trusted reverse proxy sets or overwrites these headers (for example Envoy overwriting them on the portal document route); otherwise clients can spoof the return_to destination.",
+          "type": "boolean",
+          "default": false
+        },
         "return_to_query_param": {
           "title": "URL query parameter",
           "description": "Adds the original URL the request tried to access to the query parameter.",
@@ -1168,6 +1174,12 @@
               "examples": ["localhost", "127.0.0.1"],
               "title": "Host",
               "description": "The network interface to listen on."
+            },
+            "trust_forwarded_headers": {
+              "type": "boolean",
+              "default": false,
+              "title": "Trust X-Forwarded Headers in the Decision API",
+              "description": "Trust the X-Forwarded-Method, X-Forwarded-Proto, X-Forwarded-Host, and X-Forwarded-Uri headers sent to the access control decision API (/decisions). Only enable this when a trusted reverse proxy in front of the API port sets or overwrites these headers and clients cannot reach the API port directly; otherwise any client can spoof the method, host, and path that access rules are matched against."
             },
             "timeout": {
               "$ref": "#/definitions/serverTimeout"

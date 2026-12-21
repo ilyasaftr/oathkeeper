@@ -186,7 +186,7 @@ func TestErrorReturnToRedirectURLHeaderUsage(t *testing.T) {
 
 	defaultUrl := &url.URL{Scheme: "http", Host: "ory.sh", Path: "/foo"}
 	defaultTransform := func(req *http.Request) {}
-	config := `{"to":"http://test/test","return_to_query_param":"return_to"}`
+	config := `{"to":"http://test/test","return_to_query_param":"return_to","trust_forwarded_headers":true}`
 
 	a, err := reg.PipelineErrorHandler("redirect")
 	require.NoError(t, err)
@@ -256,4 +256,52 @@ func TestErrorReturnToRedirectURLHeaderUsage(t *testing.T) {
 			assert.Equal(t, tc.expectedUrl, returnToUrl)
 		})
 	}
+}
+
+func TestErrorRedirectForwardedHeadersUntrustedByDefault(t *testing.T) {
+	reg := internal.NewRegistry(t)
+	a, err := reg.PipelineErrorHandler("redirect")
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name   string
+		config string
+		expect string
+	}{
+		{
+			name:   "ignored by default",
+			config: `{"to":"http://test/test","return_to_query_param":"return_to"}`,
+			expect: "http://ory.sh/foo",
+		},
+		{
+			name:   "used when the rule opts in",
+			config: `{"to":"http://test/test","return_to_query_param":"return_to","trust_forwarded_headers":true}`,
+			expect: "https://app.example/dashboard?tab=1",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest("GET", "http://ory.sh/foo", nil)
+			r.Header.Set("X-Forwarded-Proto", "https")
+			r.Header.Set("X-Forwarded-Host", "app.example")
+			r.Header.Set("X-Forwarded-Uri", "/dashboard?tab=1")
+			require.NoError(t, a.Handle(w, r, json.RawMessage(tc.config), nil, nil))
+			loc, err := url.Parse(w.Header().Get("Location"))
+			require.NoError(t, err)
+			assert.Equal(t, tc.expect, loc.Query().Get("return_to"))
+		})
+	}
+
+	t.Run("invalid forwarded values are ignored even when trusted", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", "http://ory.sh/foo", nil)
+		r.Header.Set("X-Forwarded-Proto", "javascript")
+		r.Header.Set("X-Forwarded-Host", "evil.example@victim.example")
+		r.Header.Set("X-Forwarded-Uri", "//evil.example/phish")
+		config := `{"to":"http://test/test","return_to_query_param":"return_to","trust_forwarded_headers":true}`
+		require.NoError(t, a.Handle(w, r, json.RawMessage(config), nil, nil))
+		loc, err := url.Parse(w.Header().Get("Location"))
+		require.NoError(t, err)
+		assert.Equal(t, "http://ory.sh/foo", loc.Query().Get("return_to"))
+	})
 }
