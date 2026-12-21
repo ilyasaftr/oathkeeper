@@ -41,6 +41,8 @@ type Configuration interface {
 
 	ProxyTrustForwardedHeaders() bool
 
+	APITrustForwardedHeaders() bool
+
 	AuthenticatorConfig(id string, overrides json.RawMessage, destination interface{}) error
 	AuthenticatorIsEnabled(id string) bool
 	AuthenticatorJwtJwkMaxWait() time.Duration

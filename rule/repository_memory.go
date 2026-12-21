@@ -122,6 +122,13 @@ func (m *RepositoryMemory) Match(ctx context.Context, method string, u *url.URL,
 		return nil, errors.WithStack(errors.New("nil URL provided"))
 	}
 
+	// Normalize before matching so encoded or dot-segment paths cannot
+	// match a permissive rule while an upstream serves a different
+	// resource. Ambiguous encodings fail closed.
+	if err := NormalizeURLPath(u); err != nil {
+		return nil, err
+	}
+
 	m.Lock()
 	defer m.Unlock()
 

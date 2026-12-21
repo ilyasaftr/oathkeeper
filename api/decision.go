@@ -4,18 +4,20 @@
 package api
 
 import (
-	"cmp"
+	"net"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/ory/x/httprouterx"
 	"github.com/ory/x/httpx"
 	"github.com/ory/x/logrusx"
 
+	"github.com/ory/oathkeeper/driver/configuration"
 	"github.com/ory/oathkeeper/pipeline/authn"
 	"github.com/ory/oathkeeper/proxy"
 	"github.com/ory/oathkeeper/rule"
-	"github.com/ory/oathkeeper/x"
 )
 
 const (
@@ -30,6 +32,7 @@ const (
 type decisionHandlerRegistry interface {
 	httpx.WriterProvider
 	logrusx.Provider
+	configuration.Provider
 
 	RuleMatcher() rule.Matcher
 	ProxyRequestHandler() proxy.RequestHandler
@@ -67,11 +70,14 @@ func (h *DecisionHandler) SetRoutes(r httprouterx.Router) {
 //	  404: genericError
 //	  500: genericError
 func (h *DecisionHandler) Decisions(w http.ResponseWriter, r *http.Request) {
-	r.Method = cmp.Or(r.Header.Get(xForwardedMethod), r.Method)
-	r.URL.Scheme = cmp.Or(r.Header.Get(xForwardedProto),
-		x.IfThenElseString(r.TLS != nil, "https", "http"))
-	r.URL.Host = cmp.Or(r.Header.Get(xForwardedHost), r.Host)
-	r.URL.Path = cmp.Or(strings.SplitN(r.Header.Get(xForwardedUri), "?", 2)[0], r.URL.Path[len(DecisionPath):])
+	if err := h.applyForwardedHeaders(r); err != nil {
+		logger := h.r.Logger().WithSpanFromContext(r.Context())
+		logger.WithError(err).
+			WithField("granted", false).
+			Warn("Access request denied")
+		h.r.ProxyRequestHandler().HandleError(w, r, nil, err)
+		return
+	}
 
 	fields := map[string]interface{}{
 		"http_method":     r.Method,
@@ -124,4 +130,141 @@ func (h *DecisionHandler) Decisions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusOK)
+}
+
+// applyForwardedHeaders resolves the method, scheme, host, and path that
+// access rules are matched against.
+//
+// The X-Forwarded-* headers are only honoured when
+// serve.api.trust_forwarded_headers is enabled, which must only be the case
+// when a trusted reverse proxy in front of the API port sets or overwrites
+// them and clients cannot reach the API port directly. By default they are
+// ignored and stripped, so a client that can reach the decision API cannot
+// spoof the request that rules are matched against; the actual request
+// method, host, and the path suffix after /decisions are used instead.
+func (h *DecisionHandler) applyForwardedHeaders(r *http.Request) error {
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	r.URL.Scheme = scheme
+	r.URL.Host = r.Host
+
+	// Path suffix after /decisions, in its original escaped form so that
+	// rule matching can normalize (and reject ambiguous encodings).
+	escaped := r.URL.EscapedPath()
+	suffix := ""
+	if strings.HasPrefix(escaped, DecisionPath) {
+		suffix = escaped[len(DecisionPath):]
+	}
+	if err := setURLPath(r.URL, suffix); err != nil {
+		return err
+	}
+
+	if !h.r.Config().APITrustForwardedHeaders() {
+		for _, header := range []string{xForwardedMethod, xForwardedProto, xForwardedHost, xForwardedUri} {
+			r.Header.Del(header)
+		}
+		return nil
+	}
+
+	if method := r.Header.Get(xForwardedMethod); method != "" {
+		if !isValidMethod(method) {
+			return rule.ErrInvalidRequest()
+		}
+		r.Method = method
+	}
+	if proto := r.Header.Get(xForwardedProto); proto != "" {
+		proto = strings.ToLower(proto)
+		if proto != "http" && proto != "https" {
+			return rule.ErrInvalidRequest()
+		}
+		r.URL.Scheme = proto
+	}
+	if host := r.Header.Get(xForwardedHost); host != "" {
+		if !isValidHost(host) {
+			return rule.ErrInvalidRequest()
+		}
+		r.URL.Host = host
+	}
+	if uri := r.Header.Get(xForwardedUri); uri != "" {
+		rawPath, _, _ := strings.Cut(uri, "?")
+		if err := setURLPath(r.URL, rawPath); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// setURLPath sets u.Path from a raw, still percent-encoded path, keeping the
+// raw form in RawPath so rule matching sees the original encoding.
+func setURLPath(u *url.URL, rawPath string) error {
+	if rawPath == "" {
+		u.Path = ""
+		u.RawPath = ""
+		return nil
+	}
+	decoded, err := url.PathUnescape(rawPath)
+	if err != nil {
+		return rule.ErrInvalidRequest()
+	}
+	u.Path = decoded
+	u.RawPath = ""
+	if escaped := u.EscapedPath(); escaped != rawPath {
+		u.RawPath = rawPath
+	}
+	return nil
+}
+
+func isValidMethod(method string) bool {
+	if method == "" {
+		return false
+	}
+	for _, c := range []byte(method) {
+		if !isTokenChar(c) {
+			return false
+		}
+	}
+	return true
+}
+
+func isTokenChar(c byte) bool {
+	switch {
+	case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
+		return true
+	}
+	switch c {
+	case '!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~':
+		return true
+	}
+	return false
+}
+
+func isValidHost(host string) bool {
+	if host == "" || strings.ContainsAny(host, " \t\r\n/@?#\\") {
+		return false
+	}
+	if h, port, err := net.SplitHostPort(host); err == nil {
+		if h == "" {
+			return false
+		}
+		if _, err := strconv.Atoi(port); err != nil {
+			return false
+		}
+		host = h
+	} else if strings.Count(host, ":") > 1 && !strings.HasPrefix(host, "[") {
+		// Bare IPv6 without brackets is not a valid Host value.
+		return false
+	}
+	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	if host == "" {
+		return false
+	}
+	for _, c := range []byte(host) {
+		if !(('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') ||
+			c == '-' || c == '.' || c == '_' || c == ':') {
+			return false
+		}
+	}
+	return true
 }

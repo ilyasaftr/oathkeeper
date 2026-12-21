@@ -79,14 +79,15 @@ func TestDecisionAPI(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		url         string
-		code        int
-		reqBody     []byte
-		rulesRegexp []rule.Rule
-		rulesGlob   []rule.Rule
-		transform   func(r *http.Request)
-		authz       string
-		d           string
+		url            string
+		code           int
+		reqBody        []byte
+		rulesRegexp    []rule.Rule
+		rulesGlob      []rule.Rule
+		transform      func(r *http.Request)
+		authz          string
+		d              string
+		trustForwarded bool
 	}{
 		{
 			d:           "should fail because url does not exist in rule set",
@@ -297,7 +298,7 @@ func TestDecisionAPI(t *testing.T) {
 			authz: "",
 		},
 		{
-			d:   "only forwarded headers are passed",
+			d: "only forwarded headers are passed", trustForwarded: true,
 			url: ts.URL + "/decisions",
 			rulesRegexp: []rule.Rule{{
 				Match:          &rule.Match{Methods: []string{"POST"}, URL: "https://foobar.ory/some/path"},
@@ -343,6 +344,7 @@ func TestDecisionAPI(t *testing.T) {
 	} {
 		t.Run(fmt.Sprintf("description=%s", tc.d), func(t *testing.T) {
 			testFunc := func(t *testing.T, strategy configuration.MatchingStrategy) {
+				reg.Config().SetForTest(t, configuration.APITrustForwardedHeaders, tc.trustForwarded)
 				require.NoError(t, reg.RuleRepository().SetMatchingStrategy(t.Context(), strategy))
 				req, err := http.NewRequest("GET", tc.url, bytes.NewReader(tc.reqBody))
 				require.NoError(t, err)
@@ -403,6 +405,7 @@ func (*decisionHandlerRegistryMock) InitializeAuthnSession(*http.Request, *rule.
 
 func TestDecisionAPIHeaderUsage(t *testing.T) {
 	r := &decisionHandlerRegistryMock{Registry: internal.NewRegistry(t)}
+	r.Config().SetForTest(t, configuration.APITrustForwardedHeaders, true)
 	h := api.NewJudgeHandler(r)
 	defaultUrl := &url.URL{Scheme: "http", Host: "ory.sh", Path: "/foo"}
 	defaultMethod := "GET"
@@ -499,4 +502,74 @@ func TestDecisionAPIHeaderUsage(t *testing.T) {
 			r.AssertExpectations(t)
 		})
 	}
+}
+
+func TestDecisionAPIForwardedTrustAndNormalization(t *testing.T) {
+	reg := internal.NewRegistry(t, configx.WithValues(map[string]any{
+		configuration.AuthenticatorAnonymousIsEnabled: true,
+		configuration.AuthorizerAllowIsEnabled:        true,
+		configuration.AuthorizerDenyIsEnabled:         true,
+		configuration.MutatorNoopIsEnabled:            true,
+		configuration.ErrorsJSONIsEnabled:             true,
+	}))
+	router := httprouterx.NewRouter()
+	reg.DecisionHandler().SetRoutes(router)
+	ts := httptest.NewServer(router)
+	t.Cleanup(ts.Close)
+	require.NoError(t, reg.RuleRepository().SetMatchingStrategy(t.Context(), configuration.Glob))
+	reg.RuleRepository().(*rule.RepositoryMemory).WithRules([]rule.Rule{
+		{
+			ID:             "admin",
+			Match:          &rule.Match{Methods: []string{"GET"}, URL: "http://foobar.ory/admin<**>"},
+			Authenticators: []rule.Handler{{Handler: "anonymous"}},
+			Authorizer:     rule.Handler{Handler: "deny"},
+			Mutators:       []rule.Handler{{Handler: "noop"}},
+		},
+		{
+			ID:             "public",
+			Match:          &rule.Match{Methods: []string{"GET"}, URL: "http://foobar.ory/public/<**>"},
+			Authenticators: []rule.Handler{{Handler: "anonymous"}},
+			Authorizer:     rule.Handler{Handler: "allow"},
+			Mutators:       []rule.Handler{{Handler: "noop"}},
+		},
+	})
+
+	do := func(t *testing.T, path string, headers map[string]string) int {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, ts.URL+path, nil)
+		require.NoError(t, err)
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		res, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer func() { _ = res.Body.Close() }()
+		_, _ = io.Copy(io.Discard, res.Body)
+		return res.StatusCode
+	}
+	forwarded := func(uri string) map[string]string {
+		return map[string]string{
+			"X-Forwarded-Host": "foobar.ory",
+			"X-Forwarded-Uri":  uri,
+		}
+	}
+
+	t.Run("forwarded headers are ignored by default", func(t *testing.T) {
+		// The spoofed forwarded request would match the public rule; the
+		// actual request matches no rule for this host.
+		assert.Equal(t, http.StatusNotFound, do(t, "/decisions/public/docs", forwarded("/public/docs")))
+	})
+
+	t.Run("trusted forwarded headers are honoured and normalized", func(t *testing.T) {
+		reg.Config().SetForTest(t, configuration.APITrustForwardedHeaders, true)
+		assert.Equal(t, http.StatusOK, do(t, "/decisions", forwarded("/public/docs")))
+		// Encoded traversal resolves to /admin before matching.
+		assert.Equal(t, http.StatusForbidden, do(t, "/decisions", forwarded("/public/%2e%2e/admin")))
+		assert.Equal(t, http.StatusForbidden, do(t, "/decisions", forwarded("/public/../admin")))
+		assert.Equal(t, http.StatusForbidden, do(t, "/decisions", forwarded("//admin")))
+		// Ambiguous encodings fail closed.
+		assert.Equal(t, http.StatusBadRequest, do(t, "/decisions", forwarded("/public/%252e%252e/admin")))
+		assert.Equal(t, http.StatusBadRequest, do(t, "/decisions", forwarded("/public%2fadmin")))
+		assert.Equal(t, http.StatusBadRequest, do(t, "/decisions", forwarded(`/public\admin`)))
+	})
 }

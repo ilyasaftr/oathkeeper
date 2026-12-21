@@ -1,4 +1,4 @@
-FROM golang:1.27-alpine3.23 AS builder
+FROM golang:1.27.5-alpine AS builder
 
 RUN apk -U --no-cache add build-base
 
