@@ -133,7 +133,10 @@ func (a *AuthenticatorBearerToken) Authenticate(r *http.Request, session *Authen
 		return err
 	}
 
-	token := helper.BearerTokenFromRequest(r, cf.BearerTokenLocation)
+	// Bearer and DPoP (RFC 9449) schemes are both responsible here; the
+	// original Authorization header is forwarded to the session store,
+	// which enforces that the scheme matches the token binding.
+	token := helper.AuthorizationTokenFromRequest(r, cf.BearerTokenLocation)
 	if token == "" || !strings.HasPrefix(token, cf.Prefix) {
 		return errors.WithStack(ErrAuthenticatorNotResponsible)
 	}

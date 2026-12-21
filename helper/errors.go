@@ -125,6 +125,18 @@ type ErrWithHeaders struct {
 func (e *ErrWithHeaders) Error() string { return e.Err.Error() }
 func (e *ErrWithHeaders) Unwrap() error { return e.Err }
 
+// NewErrUnauthorizedWithHeaders creates a 401 error carrying the
+// WWW-Authenticate challenge from an upstream session-store response, so a
+// challenge such as RFC 9449 "DPoP" reaches the client instead of being
+// dropped at the proxy.
+func NewErrUnauthorizedWithHeaders(resp *http.Response) *ErrWithHeaders {
+	h := make(http.Header)
+	for _, v := range resp.Header.Values("WWW-Authenticate") {
+		h.Add("WWW-Authenticate", v)
+	}
+	return &ErrWithHeaders{Err: ErrUnauthorized(), Headers: h}
+}
+
 // NewErrTooManyRequestsWithHeaders creates a 429 error carrying rate-limit
 // headers from the upstream HTTP response.
 func NewErrTooManyRequestsWithHeaders(resp *http.Response) *ErrWithHeaders {

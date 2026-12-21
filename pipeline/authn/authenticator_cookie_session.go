@@ -192,6 +192,9 @@ func forwardRequestToSessionStore(client *http.Client, r *http.Request, cf Authe
 
 	switch res.StatusCode {
 	default:
+		if res.StatusCode == http.StatusUnauthorized && res.Header.Get("WWW-Authenticate") != "" {
+			return json.RawMessage{}, errors.WithStack(helper.NewErrUnauthorizedWithHeaders(res))
+		}
 		return json.RawMessage{}, errors.WithStack(helper.ErrUnauthorized())
 	case http.StatusOK:
 		body, err := io.ReadAll(res.Body)

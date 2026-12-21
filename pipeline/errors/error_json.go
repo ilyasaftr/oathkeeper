@@ -49,8 +49,12 @@ func (a *ErrorJSON) Handle(w http.ResponseWriter, r *http.Request, config json.R
 	var errH *helper.ErrWithHeaders
 	if errors.As(handleError, &errH) {
 		for key, vals := range errH.Headers {
-			for _, v := range vals {
-				w.Header().Set(key, v)
+			for i, v := range vals {
+				if i == 0 {
+					w.Header().Set(key, v)
+				} else {
+					w.Header().Add(key, v)
+				}
 			}
 		}
 	}

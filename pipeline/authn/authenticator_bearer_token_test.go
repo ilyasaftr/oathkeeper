@@ -6,6 +6,7 @@ package authn_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ory/oathkeeper/helper"
 	"github.com/ory/oathkeeper/internal"
 	. "github.com/ory/oathkeeper/pipeline/authn"
 )
@@ -327,5 +329,47 @@ func TestAuthenticatorBearerToken(t *testing.T) {
 				}
 			})
 		}
+	})
+}
+
+// A DPoP-scheme request is responsible for bearer_token and the original
+// Authorization header reaches the session store verbatim, so the store
+// can enforce that the scheme matches the token binding. A challenge on
+// the store's 401 must survive on the returned error.
+func TestAuthenticatorBearerTokenDPoPScheme(t *testing.T) {
+	t.Parallel()
+	reg := internal.NewRegistry(t)
+	pipelineAuthenticator, err := reg.PipelineAuthenticator("bearer_token")
+	require.NoError(t, err)
+
+	t.Run("case=dpop scheme authenticates and forwards the header verbatim", func(t *testing.T) {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, "DPoP abc", r.Header.Get("Authorization"))
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"sub": "123"}`))
+		}))
+		defer ts.Close()
+
+		config, _ := sjson.SetBytes(nil, "check_session_url", ts.URL)
+		r := &http.Request{Header: http.Header{"Authorization": {"DPoP abc"}}, URL: &url.URL{Path: "/"}}
+		sess := new(AuthenticationSession)
+		require.NoError(t, pipelineAuthenticator.Authenticate(r, sess, config, nil))
+		assert.Equal(t, "123", sess.Subject)
+	})
+
+	t.Run("case=session store challenge is propagated on unauthorized", func(t *testing.T) {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("WWW-Authenticate", `DPoP error="invalid_token"`)
+			w.WriteHeader(http.StatusUnauthorized)
+		}))
+		defer ts.Close()
+
+		config, _ := sjson.SetBytes(nil, "check_session_url", ts.URL)
+		r := &http.Request{Header: http.Header{"Authorization": {"Bearer abc"}}, URL: &url.URL{Path: "/"}}
+		err := pipelineAuthenticator.Authenticate(r, new(AuthenticationSession), config, nil)
+		require.Error(t, err)
+		var errH *helper.ErrWithHeaders
+		require.True(t, errors.As(err, &errH), "expected ErrWithHeaders, got %T", err)
+		assert.Equal(t, `DPoP error="invalid_token"`, errH.Headers.Get("WWW-Authenticate"))
 	})
 }
