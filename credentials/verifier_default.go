@@ -221,7 +221,7 @@ func (v *VerifierDefault) verifyMLDSA(ctx context.Context, token string, r *Vali
 	if len(r.Issuers) > 0 && !slices.Contains(r.Issuers, parsedClaims.Issuer) {
 		return nil, true, herodot.ErrUnauthorized().WithReasonf("Token issuer does not match any trusted issuer %s.", parsedClaims.Issuer)
 	}
-	if exp, err := claims.GetExpirationTime(); err == nil && exp != nil && exp.Time.Before(time.Now()) {
+	if exp, err := claims.GetExpirationTime(); err == nil && exp != nil && exp.Before(time.Now()) {
 		return nil, true, herodot.ErrUnauthorized().WithReason("JSON Web Token is expired.")
 	}
 	s, k := scope(claims)
