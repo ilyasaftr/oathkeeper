@@ -19,9 +19,7 @@ func BenchmarkDefaultSigner(b *testing.B) {
 	ctx := context.Background()
 
 	for alg, keys := range map[string]string{
-		"RS256": "file://../test/stub/jwks-rsa-multiple.json",
-		"ES256": "file://../test/stub/jwks-ecdsa.json",
-		"HS256": "file://../test/stub/jwks-hs.json",
+		"ML-DSA-87": "file://../test/stub/jwks-mldsa87.json",
 	} {
 		b.Run("alg="+alg, func(b *testing.B) {
 			jwks, _ := url.Parse(keys)

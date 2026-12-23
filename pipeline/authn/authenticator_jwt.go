@@ -4,6 +4,7 @@
 package authn
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -53,6 +54,19 @@ func (a *AuthenticatorJWT) Config(config json.RawMessage) (*AuthenticatorOAuth2J
 		return nil, NewErrAuthenticatorMisconfigured(a, err)
 	}
 
+	// Fail closed: this authenticator verifies Klawu-issued tokens only, so
+	// ML-DSA-87 is the sole accepted algorithm. An empty list defaults to
+	// it; any other configured algorithm is a misconfiguration, never a
+	// fallback.
+	if len(c.AllowedAlgorithms) == 0 {
+		c.AllowedAlgorithms = []string{credentials.AlgorithmMLDSA87}
+	}
+	for _, alg := range c.AllowedAlgorithms {
+		if alg != credentials.AlgorithmMLDSA87 {
+			return nil, NewErrAuthenticatorMisconfigured(a, errors.Errorf("allowed_algorithms contains %q; only %s is supported", alg, credentials.AlgorithmMLDSA87))
+		}
+	}
+
 	return &c, nil
 }
 
@@ -75,10 +89,6 @@ func (a *AuthenticatorJWT) Authenticate(r *http.Request, session *Authentication
 	// bearer_token or oauth2_introspection) for different token types at the same location.
 	if len(strings.Split(token, ".")) != 3 {
 		return errors.WithStack(ErrAuthenticatorNotResponsible)
-	}
-
-	if len(cf.AllowedAlgorithms) == 0 {
-		cf.AllowedAlgorithms = []string{"RS256"}
 	}
 
 	jwksu, err := a.d.Config().ParseURLs(cf.JWKSURLs)
@@ -111,13 +121,21 @@ func (a *AuthenticatorJWT) Authenticate(r *http.Request, session *Authentication
 	return nil
 }
 
+// tryEnrichResultErr attaches the unverified claims payload to the error
+// for debugging. The payload is decoded without trusting it; ML-DSA-87
+// tokens cannot be parsed by golang-jwt, so decode the compact segment
+// directly.
 func (a *AuthenticatorJWT) tryEnrichResultErr(token string, err *herodot.DefaultError) *herodot.DefaultError {
-	t, _ := jwt.ParseWithClaims(token, jwt.MapClaims{}, nil, jwt.WithIssuedAt())
-	if t == nil {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
 		return err
 	}
-	claims, ok := t.Claims.(jwt.MapClaims)
-	if !ok {
+	payload, err2 := base64.RawURLEncoding.DecodeString(parts[1])
+	if err2 != nil {
+		return err
+	}
+	claims := jwt.MapClaims{}
+	if err2 := json.Unmarshal(payload, &claims); err2 != nil {
 		return err
 	}
 	jsonVal, err2 := json.Marshal(claims)

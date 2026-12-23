@@ -51,11 +51,11 @@ func TestVerifierDefault(t *testing.T) {
 		{
 			d: "should pass because JWT is valid",
 			c: &ValidationContext{
-				Algorithms:    []string{"HS256"},
+				Algorithms:    []string{"ML-DSA-87"},
 				Audiences:     []string{"aud-1", "aud-2"},
 				Issuers:       []string{"iss-1", "iss-2"},
 				Scope:         []string{"scope-1", "scope-2"},
-				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-hs.json")},
+				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-mldsa87.json")},
 				ScopeStrategy: fosite.ExactScopeStrategy,
 			},
 			token: sign(jwt.MapClaims{
@@ -64,7 +64,7 @@ func TestVerifierDefault(t *testing.T) {
 				"aud":   []string{"aud-1", "aud-2"},
 				"iss":   "iss-2",
 				"scope": []string{"scope-3", "scope-2", "scope-1"},
-			}, "file://../test/stub/jwks-hs.json"),
+			}, "file://../test/stub/jwks-mldsa87.json"),
 			expectClaims: jwt.MapClaims{
 				"sub": "sub",
 				"exp": float64(now.Add(time.Hour).Unix()),
@@ -76,11 +76,11 @@ func TestVerifierDefault(t *testing.T) {
 		{
 			d: "should pass even when scope is a string",
 			c: &ValidationContext{
-				Algorithms:    []string{"HS256"},
+				Algorithms:    []string{"ML-DSA-87"},
 				Audiences:     []string{"aud-1", "aud-2"},
 				Issuers:       []string{"iss-1", "iss-2"},
 				Scope:         []string{"scope-1", "scope-2"},
-				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-hs.json")},
+				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-mldsa87.json")},
 				ScopeStrategy: fosite.ExactScopeStrategy,
 			},
 			token: sign(jwt.MapClaims{
@@ -89,7 +89,7 @@ func TestVerifierDefault(t *testing.T) {
 				"aud":   []string{"aud-1", "aud-2"},
 				"iss":   "iss-2",
 				"scope": "scope-3 scope-2 scope-1",
-			}, "file://../test/stub/jwks-hs.json"),
+			}, "file://../test/stub/jwks-mldsa87.json"),
 			expectClaims: jwt.MapClaims{
 				"sub": "sub",
 				"exp": float64(now.Add(time.Hour).Unix()),
@@ -101,11 +101,11 @@ func TestVerifierDefault(t *testing.T) {
 		{
 			d: "should pass when scope is keyed as scp",
 			c: &ValidationContext{
-				Algorithms:    []string{"HS256"},
+				Algorithms:    []string{"ML-DSA-87"},
 				Audiences:     []string{"aud-1", "aud-2"},
 				Issuers:       []string{"iss-1", "iss-2"},
 				Scope:         []string{"scope-1", "scope-2"},
-				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-hs.json")},
+				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-mldsa87.json")},
 				ScopeStrategy: fosite.ExactScopeStrategy,
 			},
 			token: sign(jwt.MapClaims{
@@ -114,7 +114,7 @@ func TestVerifierDefault(t *testing.T) {
 				"aud": []string{"aud-1", "aud-2"},
 				"iss": "iss-2",
 				"scp": "scope-3 scope-2 scope-1",
-			}, "file://../test/stub/jwks-hs.json"),
+			}, "file://../test/stub/jwks-mldsa87.json"),
 			expectClaims: jwt.MapClaims{
 				"sub": "sub",
 				"exp": float64(now.Add(time.Hour).Unix()),
@@ -126,11 +126,11 @@ func TestVerifierDefault(t *testing.T) {
 		{
 			d: "should pass when scope is keyed as scopes",
 			c: &ValidationContext{
-				Algorithms:    []string{"HS256"},
+				Algorithms:    []string{"ML-DSA-87"},
 				Audiences:     []string{"aud-1", "aud-2"},
 				Issuers:       []string{"iss-1", "iss-2"},
 				Scope:         []string{"scope-1", "scope-2"},
-				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-hs.json")},
+				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-mldsa87.json")},
 				ScopeStrategy: fosite.ExactScopeStrategy,
 			},
 			token: sign(jwt.MapClaims{
@@ -139,7 +139,7 @@ func TestVerifierDefault(t *testing.T) {
 				"aud":    []string{"aud-1", "aud-2"},
 				"iss":    "iss-2",
 				"scopes": "scope-3 scope-2 scope-1",
-			}, "file://../test/stub/jwks-hs.json"),
+			}, "file://../test/stub/jwks-mldsa87.json"),
 			expectClaims: jwt.MapClaims{
 				"sub": "sub",
 				"exp": float64(now.Add(time.Hour).Unix()),
@@ -151,11 +151,11 @@ func TestVerifierDefault(t *testing.T) {
 		{
 			d: "should fail when scope validation was requested but no scope strategy is set",
 			c: &ValidationContext{
-				Algorithms: []string{"HS256"},
+				Algorithms: []string{"ML-DSA-87"},
 				Audiences:  []string{"aud-1", "aud-2"},
 				Issuers:    []string{"iss-1", "iss-2"},
 				Scope:      []string{"scope-1", "scope-2"},
-				KeyURLs:    []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-hs.json")},
+				KeyURLs:    []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-mldsa87.json")},
 			},
 			token: sign(jwt.MapClaims{
 				"sub":    "sub",
@@ -163,17 +163,17 @@ func TestVerifierDefault(t *testing.T) {
 				"aud":    []string{"aud-1", "aud-2"},
 				"iss":    "iss-2",
 				"scopes": "scope-3 scope-2 scope-1",
-			}, "file://../test/stub/jwks-hs.json"),
+			}, "file://../test/stub/jwks-mldsa87.json"),
 			expectErr: true,
 		},
 		{
-			d: "should fail when algorithm does not match",
+			d: "should fail when ML-DSA-44 is configured (middle tier rejected)",
 			c: &ValidationContext{
-				Algorithms:    []string{"HS256"},
+				Algorithms:    []string{"ML-DSA-44"},
 				Audiences:     []string{"aud-1", "aud-2"},
 				Issuers:       []string{"iss-1", "iss-2"},
 				Scope:         []string{"scope-1", "scope-2"},
-				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-rsa-single.json")},
+				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-mldsa87.json")},
 				ScopeStrategy: fosite.ExactScopeStrategy,
 			},
 			token: sign(jwt.MapClaims{
@@ -182,17 +182,17 @@ func TestVerifierDefault(t *testing.T) {
 				"aud":   []string{"aud-1", "aud-2"},
 				"iss":   "iss-2",
 				"scope": "scope-3 scope-2 scope-1",
-			}, "file://../test/stub/jwks-rsa-single.json"),
+			}, "file://../test/stub/jwks-mldsa87.json"),
 			expectErr: true,
 		},
 		{
 			d: "should fail when audience mismatches",
 			c: &ValidationContext{
-				Algorithms:    []string{"HS256"},
+				Algorithms:    []string{"ML-DSA-87"},
 				Audiences:     []string{"aud-1", "aud-2"},
 				Issuers:       []string{"iss-1", "iss-2"},
 				Scope:         []string{"scope-1", "scope-2"},
-				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-hs.json")},
+				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-mldsa87.json")},
 				ScopeStrategy: fosite.ExactScopeStrategy,
 			},
 			token: sign(jwt.MapClaims{
@@ -201,17 +201,17 @@ func TestVerifierDefault(t *testing.T) {
 				"aud":   []string{"not-aud-1", "aud-2"},
 				"iss":   "iss-2",
 				"scope": "scope-3 scope-2 scope-1",
-			}, "file://../test/stub/jwks-hs.json"),
+			}, "file://../test/stub/jwks-mldsa87.json"),
 			expectErr: true,
 		},
 		{
 			d: "should fail when issuer mismatches",
 			c: &ValidationContext{
-				Algorithms:    []string{"HS256"},
+				Algorithms:    []string{"ML-DSA-87"},
 				Audiences:     []string{"aud-1", "aud-2"},
 				Issuers:       []string{"iss-1", "iss-2"},
 				Scope:         []string{"scope-1", "scope-2"},
-				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-hs.json")},
+				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-mldsa87.json")},
 				ScopeStrategy: fosite.ExactScopeStrategy,
 			},
 			token: sign(jwt.MapClaims{
@@ -220,17 +220,17 @@ func TestVerifierDefault(t *testing.T) {
 				"aud":   []string{"aud-1", "aud-2"},
 				"iss":   "not-iss-2",
 				"scope": "scope-3 scope-2 scope-1",
-			}, "file://../test/stub/jwks-hs.json"),
+			}, "file://../test/stub/jwks-mldsa87.json"),
 			expectErr: true,
 		},
 		{
 			d: "should fail when issuer mismatches",
 			c: &ValidationContext{
-				Algorithms:    []string{"HS256"},
+				Algorithms:    []string{"ML-DSA-87"},
 				Audiences:     []string{"aud-1", "aud-2"},
 				Issuers:       []string{"iss-1", "iss-2"},
 				Scope:         []string{"scope-1", "scope-2"},
-				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-hs.json")},
+				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-mldsa87.json")},
 				ScopeStrategy: fosite.ExactScopeStrategy,
 			},
 			token: sign(jwt.MapClaims{
@@ -239,17 +239,17 @@ func TestVerifierDefault(t *testing.T) {
 				"aud":   []string{"aud-1", "aud-2"},
 				"iss":   "iss-2",
 				"scope": "scope-3 not-scope-2 scope-1",
-			}, "file://../test/stub/jwks-hs.json"),
+			}, "file://../test/stub/jwks-mldsa87.json"),
 			expectErr: true,
 		},
 		{
 			d: "should fail when expired",
 			c: &ValidationContext{
-				Algorithms:    []string{"HS256"},
+				Algorithms:    []string{"ML-DSA-87"},
 				Audiences:     []string{"aud-1", "aud-2"},
 				Issuers:       []string{"iss-1", "iss-2"},
 				Scope:         []string{"scope-1", "scope-2"},
-				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-hs.json")},
+				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-mldsa87.json")},
 				ScopeStrategy: fosite.ExactScopeStrategy,
 			},
 			token: sign(jwt.MapClaims{
@@ -258,17 +258,17 @@ func TestVerifierDefault(t *testing.T) {
 				"aud":   []string{"aud-1", "aud-2"},
 				"iss":   "iss-2",
 				"scope": "scope-3 scope-2 scope-1",
-			}, "file://../test/stub/jwks-hs.json"),
+			}, "file://../test/stub/jwks-mldsa87.json"),
 			expectErr: true,
 		},
 		{
 			d: "should fail when nbf in future",
 			c: &ValidationContext{
-				Algorithms:    []string{"HS256"},
+				Algorithms:    []string{"ML-DSA-87"},
 				Audiences:     []string{"aud-1", "aud-2"},
 				Issuers:       []string{"iss-1", "iss-2"},
 				Scope:         []string{"scope-1", "scope-2"},
-				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-hs.json")},
+				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-mldsa87.json")},
 				ScopeStrategy: fosite.ExactScopeStrategy,
 			},
 			token: sign(jwt.MapClaims{
@@ -278,17 +278,17 @@ func TestVerifierDefault(t *testing.T) {
 				"aud":   []string{"aud-1", "aud-2"},
 				"iss":   "iss-2",
 				"scope": "scope-3 scope-2 scope-1",
-			}, "file://../test/stub/jwks-hs.json"),
+			}, "file://../test/stub/jwks-mldsa87.json"),
 			expectErr: true,
 		},
 		{
 			d: "should fail when iat in future",
 			c: &ValidationContext{
-				Algorithms:    []string{"HS256"},
+				Algorithms:    []string{"ML-DSA-87"},
 				Audiences:     []string{"aud-1", "aud-2"},
 				Issuers:       []string{"iss-1", "iss-2"},
 				Scope:         []string{"scope-1", "scope-2"},
-				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-hs.json")},
+				KeyURLs:       []url.URL{*x.ParseURLOrPanic("file://../test/stub/jwks-mldsa87.json")},
 				ScopeStrategy: fosite.ExactScopeStrategy,
 			},
 			token: sign(jwt.MapClaims{
@@ -298,7 +298,7 @@ func TestVerifierDefault(t *testing.T) {
 				"aud":   []string{"aud-1", "aud-2"},
 				"iss":   "iss-2",
 				"scope": "scope-3 scope-2 scope-1",
-			}, "file://../test/stub/jwks-hs.json"),
+			}, "file://../test/stub/jwks-mldsa87.json"),
 			expectErr: true,
 		},
 	} {

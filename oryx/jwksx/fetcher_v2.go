@@ -5,7 +5,7 @@ package jwksx
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"time"
 
 	"github.com/ory/herodot"
@@ -146,7 +146,7 @@ func (f *FetcherNext) fetch(ctx context.Context, location string, opts *fetcherN
 	ctx, span := tracer.Start(ctx, "jwksx.FetcherNext.fetch", trace.WithAttributes(attribute.String("location", location)))
 	defer otelx.End(span, &err)
 
-	cacheKey := sha256.Sum256([]byte(location))
+	cacheKey := sha512.Sum512([]byte(location))
 	if opts.useCache {
 		if result, found := f.cache.Get(cacheKey[:]); found {
 			return result, nil

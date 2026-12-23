@@ -28,10 +28,10 @@ import (
 func TestAuthenticatorJWT(t *testing.T) {
 	t.Parallel()
 	keys := []string{
-		"file://../../test/stub/jwks-hs.json",
-		"file://../../test/stub/jwks-rsa-multiple.json",
-		"file://../../test/stub/jwks-rsa-single.json",
-		"file://../../test/stub/jwks-ecdsa.json",
+		"file://../../test/stub/jwks-mldsa87.json",
+		"file://../../test/stub/jwks-mldsa87.json",
+		"file://../../test/stub/jwks-mldsa87-single.json",
+		"file://../../test/stub/jwks-mldsa87.json",
 	}
 	reg := internal.NewRegistry(t)
 
@@ -201,30 +201,26 @@ func TestAuthenticatorJWT(t *testing.T) {
 				},
 			},
 			{
-				d: "should pass because JWT is valid and HS256 is allowed",
+				d: "should pass because JWT is valid and ML-DSA-87 is allowed",
 				r: &http.Request{Header: http.Header{"Authorization": []string{"bearer " + gen(keys[0], jwt.MapClaims{
 					"sub": "sub",
 					"exp": now.Add(time.Hour).Unix(),
 				})}}},
 				expectErr: false,
-				config:    `{ "allowed_algorithms": ["HS256"] }`,
+				config:    `{ "allowed_algorithms": ["ML-DSA-87"] }`,
 				expectSess: &AuthenticationSession{
 					Subject: "sub",
 					Extra:   map[string]interface{}{"scp": []string{}, "sub": "sub", "exp": float64(now.Add(time.Hour).Unix())},
 				},
 			},
 			{
-				d: "should pass because JWT is valid and ES256 is allowed",
+				d: "should fail because ML-DSA-44 is configured (middle tier rejected)",
 				r: &http.Request{Header: http.Header{"Authorization": []string{"bearer " + gen(keys[3], jwt.MapClaims{
 					"sub": "sub",
 					"exp": now.Add(time.Hour).Unix(),
 				})}}},
-				expectErr: false,
-				config:    `{ "allowed_algorithms": ["ES256"] }`,
-				expectSess: &AuthenticationSession{
-					Subject: "sub",
-					Extra:   map[string]interface{}{"scp": []string{}, "sub": "sub", "exp": float64(now.Add(time.Hour).Unix())},
-				},
+				expectErr: true,
+				config:    `{ "allowed_algorithms": ["ML-DSA-44"] }`,
 			},
 			{
 				d: "should pass because JWT is valid",

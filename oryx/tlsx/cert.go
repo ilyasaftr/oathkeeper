@@ -7,10 +7,8 @@ import (
 	"bytes"
 	"context"
 	"crypto"
-	"crypto/ecdsa"
-	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rand"
-	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -209,17 +207,15 @@ func GetCertificate(
 }
 
 // PublicKey returns the public key for a given private key, or nil.
+// PublicKey returns the public key for an ML-DSA-87 private key, or nil
+// for any other key type. Certificates Oathkeeper generates itself are
+// ML-DSA-87 only; operator-provided edge certificates are loaded through
+// tls.X509KeyPair and never pass through here.
 func PublicKey(key crypto.PrivateKey) interface{ Equal(x crypto.PublicKey) bool } {
-	switch k := key.(type) {
-	case *rsa.PrivateKey:
-		return &k.PublicKey
-	case *ecdsa.PrivateKey:
-		return &k.PublicKey
-	case ed25519.PrivateKey:
-		return k.Public().(ed25519.PublicKey)
-	default:
-		return nil
+	if k, ok := key.(*mldsa.PrivateKey); ok && k.PublicKey().Parameters() == mldsa.MLDSA87() {
+		return k.PublicKey()
 	}
+	return nil
 }
 
 // CreateSelfSignedTLSCertificate creates a self-signed TLS certificate.
@@ -306,7 +302,7 @@ func NewClientCert(CAcert *x509.Certificate, CAkey crypto.PrivateKey, opts ...Ce
 		return nil, errors.Errorf("failed to generate serial number: %s", err)
 	}
 
-	key, err := rsa.GenerateKey(rand.Reader, 3072)
+	key, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	if err != nil {
 		return nil, errors.Errorf("failed to generate private key: %s", err)
 	}
@@ -358,7 +354,7 @@ type CertificateOpts func(*x509.Certificate)
 func CreateSelfSignedCertificateForTest(t testing.TB) (certPath, keyPath, certBase64, keyBase64 string) {
 	tmpDir := t.TempDir()
 
-	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	privateKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	require.NoError(t, err)
 
 	cert, err := CreateSelfSignedCertificate(privateKey)

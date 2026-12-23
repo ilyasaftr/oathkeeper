@@ -2,17 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package cookiex encodes authenticated, encrypted HTTP cookies. Values are
-// sealed with the Ory-wide AEAD (see ory/x/aead) under keys derived from the
-// configured secrets with HKDF-SHA256, and bound to their purpose and cookie
-// name. The package replaces the gorilla/securecookie-based cookie stores; a
-// decode-only fallback reads cookies minted by those stores until they have
-// expired.
+// sealed with the Ory-wide AEAD (see ory/x/aead, AES-256-GCM) under keys
+// derived from the configured secrets with HKDF-SHA512, and bound to their
+// purpose and cookie name.
 package cookiex
 
 import (
 	"crypto/hkdf"
 	"crypto/rand"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -25,9 +23,7 @@ import (
 )
 
 const (
-	// formatPrefix marks the versioned wire format. A dot is not part of the
-	// base64url alphabet, so legacy securecookie values can never collide
-	// with the prefix.
+	// formatPrefix marks the versioned wire format.
 	formatPrefix = "v1."
 	// kdfInfo domain-separates the HKDF key derivation.
 	kdfInfo = "ory/x/cookiex/v1"
@@ -50,9 +46,7 @@ type (
 	Option func(*config)
 
 	config struct {
-		maxAge         time.Duration
-		legacyKeyPairs [][]byte
-		legacyEncode   bool
+		maxAge time.Duration
 	}
 )
 
@@ -69,7 +63,6 @@ type Codec[T any] struct {
 	purpose string
 	keys    [][32]byte
 	maxAge  time.Duration
-	legacy  legacyState
 	now     func() time.Time
 }
 
@@ -94,12 +87,9 @@ func New[T any](purpose string, secrets [][]byte, opts ...Option) (*Codec[T], er
 	if cfg.maxAge < 0 {
 		return nil, errors.New("cookiex: max age must not be negative")
 	}
-	if cfg.legacyEncode && len(cfg.legacyKeyPairs) == 0 {
-		return nil, errors.New("cookiex: legacy encode requires legacy key pairs")
-	}
 	keys := make([][32]byte, len(secrets))
 	for i, secret := range secrets {
-		key, err := hkdf.Key(sha256.New, secret, nil, kdfInfo, 32)
+		key, err := hkdf.Key(sha512.New, secret, nil, kdfInfo, 32)
 		if err != nil {
 			return nil, errors.Wrap(err, "cookiex: cannot derive key")
 		}
@@ -109,7 +99,6 @@ func New[T any](purpose string, secrets [][]byte, opts ...Option) (*Codec[T], er
 		purpose: purpose,
 		keys:    keys,
 		maxAge:  cfg.maxAge,
-		legacy:  newLegacyState(cfg, cfg.maxAge),
 		now:     time.Now,
 	}, nil
 }
@@ -190,12 +179,7 @@ func (c *Codec[T]) open(name, value string) (T, error) {
 // be set by the caller on the cookie.
 func (c *Codec[T]) Set(w http.ResponseWriter, cookie *http.Cookie, value T) error {
 	var encoded string
-	var err error
-	if c.legacy.encode {
-		encoded, err = c.sealLegacy(cookie.Name, value)
-	} else {
-		encoded, err = c.seal(cookie.Name, value)
-	}
+	encoded, err := c.seal(cookie.Name, value)
 	if err != nil {
 		return err
 	}
@@ -236,13 +220,10 @@ func (c *Codec[T]) GetMatching(r *http.Request, name string, match func(T) bool)
 		if len(ck.Value) > maxCookieValueLength {
 			continue
 		}
-		var value T
-		var err error
-		if strings.HasPrefix(ck.Value, formatPrefix) {
-			value, err = c.open(name, ck.Value)
-		} else {
-			value, err = c.openLegacy(name, ck.Value)
+		if !strings.HasPrefix(ck.Value, formatPrefix) {
+			continue
 		}
+		value, err := c.open(name, ck.Value)
 		if err != nil {
 			continue
 		}

@@ -4,7 +4,7 @@
 package configx
 
 import (
-	"crypto/sha256"
+	"crypto/sha512"
 
 	"github.com/ory/x/jsonschemax"
 
@@ -25,7 +25,7 @@ var schemaPathCacheConfig = &ristretto.Config[[]byte, []jsonschemax.Path]{
 var schemaPathCache, _ = ristretto.NewCache(schemaPathCacheConfig)
 
 func getSchemaPaths(rawSchema []byte, schema *jsonschema.Schema) ([]jsonschemax.Path, error) {
-	key := sha256.Sum256(rawSchema)
+	key := sha512.Sum512(rawSchema)
 	if val, found := schemaPathCache.Get(key[:]); found {
 		return val, nil
 	}

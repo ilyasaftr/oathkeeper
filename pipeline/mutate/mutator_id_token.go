@@ -5,7 +5,7 @@ package mutate
 
 import (
 	"bytes"
-	"crypto/md5" //nolint:gosec
+	"crypto/sha512"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -43,7 +43,7 @@ type CredentialsIDTokenConfig struct {
 }
 
 func (c *CredentialsIDTokenConfig) ClaimsTemplateID() string {
-	return fmt.Sprintf("%x", md5.Sum([]byte(c.Claims))) //nolint:gosec
+	return fmt.Sprintf("%x", sha512.Sum512([]byte(c.Claims)))
 }
 
 func NewMutatorIDToken(d dependencies) *MutatorIDToken {
@@ -66,7 +66,7 @@ type idTokenCacheContainer struct {
 
 func (a *MutatorIDToken) cacheKey(config *CredentialsIDTokenConfig, ttl time.Duration, claims []byte, session *authn.AuthenticationSession) string {
 	return fmt.Sprintf("%x",
-		md5.Sum([]byte(fmt.Sprintf("%s|%s|%s|%s|%s", config.IssuerURL, ttl, config.JWKSURL, claims, session.Subject))), //nolint:gosec // md5 only used to generate cache key
+		sha512.Sum512([]byte(fmt.Sprintf("%s|%s|%s|%s|%s", config.IssuerURL, ttl, config.JWKSURL, claims, session.Subject))),
 	)
 }
 

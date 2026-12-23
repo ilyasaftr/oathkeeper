@@ -73,7 +73,11 @@ func (h *CredentialsHandler) wellKnown(w http.ResponseWriter, r *http.Request) {
 	keys := make([]jose.JSONWebKey, 0)
 	for _, set := range sets {
 		for _, key := range set.Keys {
-			if p := key.Public(); p.Key != nil {
+			// Advertise exactly what the id_token mutator signs with:
+			// ML-DSA-87 public keys only. Classical or ML-DSA-44/65 keys
+			// in a configured JWKS are never broadcast.
+			if p := key.Public(); credentials.IsMLDSA87PublicKey(p.Key) {
+				p.Algorithm = credentials.AlgorithmMLDSA87
 				keys = append(keys, p)
 			}
 		}

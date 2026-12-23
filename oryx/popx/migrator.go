@@ -5,7 +5,7 @@ package popx
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"database/sql"
 	"database/sql/driver"
 	"encoding/hex"
@@ -55,7 +55,7 @@ func (mb *MigrationBox) Up(ctx context.Context) error {
 // migration set cannot reuse an older template.
 func (mb *MigrationBox) sqliteTemplatePath() string {
 	mfs := mb.migrationsUp.sortAndFilter(mb.c.Dialect.Name(), mb.migrationFallbacks()...)
-	h := sha256.New()
+	h := sha512.New()
 	for _, mi := range mfs {
 		for _, part := range []string{
 			mi.Version,

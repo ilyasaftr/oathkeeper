@@ -4,18 +4,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha1" // #nosec G505 - compatibility for imported passwords
-	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base64"
 	"fmt"
-	"hash"
 
 	"github.com/pkg/errors"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	"golang.org/x/crypto/pbkdf2"
-	"golang.org/x/crypto/sha3"
 
 	"github.com/ory/x/otelx"
 )
@@ -28,7 +24,8 @@ type (
 
 	// PBKDF2Config is the configuration for a PBKDF2 hasher.
 	PBKDF2Config struct {
-		// Algorithm can be one of sha1, sha224, sha256, sha384, sha512
+		// Algorithm must be sha512 (PBKDF2-HMAC-SHA-512 is the only password
+		// hashing construction in the CNSA-2.0-aligned profile).
 		Algorithm string
 		// Iterations is the number of iterations to use.
 		Iterations uint32
@@ -55,18 +52,20 @@ func (h *PBKDF2) Generate(ctx context.Context, password []byte) (hash []byte, er
 	defer otelx.End(span, &err)
 
 	conf := h.c.HasherPBKDF2Config(ctx)
+	if conf.Algorithm != "" && conf.Algorithm != "sha512" {
+		return nil, errors.Errorf("pbkdf2 algorithm %q is not supported; only sha512 is allowed", conf.Algorithm)
+	}
 	salt := make([]byte, conf.SaltLength)
 	if _, err := rand.Read(salt); err != nil {
 		return nil, err
 	}
 
-	key := pbkdf2.Key(password, salt, int(conf.Iterations), int(conf.KeyLength), getPseudorandomFunctionForPbkdf2(conf.Algorithm))
+	key := pbkdf2.Key(password, salt, int(conf.Iterations), int(conf.KeyLength), sha512.New)
 
 	var b bytes.Buffer
 	if _, err := fmt.Fprintf(
 		&b,
-		"$pbkdf2-%s$i=%d,l=%d$%s$%s",
-		conf.Algorithm,
+		"$pbkdf2-sha512$i=%d,l=%d$%s$%s",
 		conf.Iterations,
 		conf.KeyLength,
 		base64.RawStdEncoding.EncodeToString(salt),
@@ -83,21 +82,4 @@ func (h *PBKDF2) Generate(ctx context.Context, password []byte) (hash []byte, er
 // Understands checks if the given hash is in the correct format.
 func (h *PBKDF2) Understands(hash []byte) bool {
 	return IsPbkdf2Hash(hash)
-}
-
-func getPseudorandomFunctionForPbkdf2(alg string) func() hash.Hash {
-	switch alg {
-	case "sha1":
-		return sha1.New
-	case "sha224":
-		return sha3.New224
-	case "sha256":
-		return sha256.New
-	case "sha384":
-		return sha3.New384
-	case "sha512":
-		return sha512.New
-	default:
-		return sha256.New
-	}
 }

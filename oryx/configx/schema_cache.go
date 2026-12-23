@@ -5,7 +5,7 @@ package configx
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 
 	"github.com/dgraph-io/ristretto/v2"
 
@@ -27,7 +27,7 @@ var schemaCacheConfig = &ristretto.Config[[]byte, *jsonschema.Schema]{
 var schemaCache, _ = ristretto.NewCache(schemaCacheConfig)
 
 func getSchema(ctx context.Context, schema []byte) (*jsonschema.Schema, error) {
-	key := sha256.Sum256(schema)
+	key := sha512.Sum512(schema)
 	if val, found := schemaCache.Get(key[:]); found {
 		return val, nil
 	}

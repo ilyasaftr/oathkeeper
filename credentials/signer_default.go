@@ -5,17 +5,12 @@ package credentials
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/mldsa"
-	"crypto/rsa"
 	"encoding/json"
 	"net/url"
-	"reflect"
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/pkg/errors"
-	"golang.org/x/crypto/ed25519"
 )
 
 var _ Signer = new(DefaultSigner)
@@ -28,103 +23,55 @@ func NewSignerDefault(r FetcherRegistry) *DefaultSigner {
 	return &DefaultSigner{r: r}
 }
 
+// Sign signs claims with the first ML-DSA-87 private key in the JWKS at
+// location. Any other key type or declared algorithm fails closed: the
+// id_token mutator is a Klawu-controlled surface and must never emit a
+// classical or ML-DSA-44/65 token.
 func (s *DefaultSigner) Sign(ctx context.Context, location *url.URL, claims jwt.Claims) (string, error) {
-	key, id, err := s.key(ctx, location)
+	key, err := s.key(ctx, location)
 	if err != nil {
 		return "", err
 	}
 
-	// ML-DSA-44 (RFC 9964 AKP) has no golang-jwt signing method; sign via
-	// go-jose, which already parsed the AKP JWKS.
-	if key.Algorithm == string(jose.MLDSA44) {
-		signer, err := jose.NewSigner(
-			jose.SigningKey{Algorithm: jose.MLDSA44, Key: key.Key},
-			(&jose.SignerOptions{}).WithHeader("kid", id).WithType("JWT"),
-		)
-		if err != nil {
-			return "", errors.WithStack(err)
-		}
-		payload, err := json.Marshal(claims)
-		if err != nil {
-			return "", errors.WithStack(err)
-		}
-		obj, err := signer.Sign(payload)
-		if err != nil {
-			return "", errors.WithStack(err)
-		}
-		return obj.CompactSerialize()
-	}
-
-	method := jwt.GetSigningMethod(key.Algorithm)
-	if method == nil {
-		return "", errors.Errorf(`credentials: signing key "%s" declares unsupported algorithm "%s"`, key.KeyID, key.Algorithm)
-	}
-
-	token := jwt.NewWithClaims(method, claims)
-	token.Header["kid"] = id
-
-	signed, err := token.SignedString(key.Key)
+	signer, err := jose.NewSigner(
+		jose.SigningKey{Algorithm: jose.MLDSA87, Key: key.Key},
+		(&jose.SignerOptions{}).WithHeader("kid", key.KeyID).WithType("JWT"),
+	)
 	if err != nil {
 		return "", errors.WithStack(err)
 	}
-
-	return signed, nil
+	payload, err := json.Marshal(claims)
+	if err != nil {
+		return "", errors.WithStack(err)
+	}
+	obj, err := signer.Sign(payload)
+	if err != nil {
+		return "", errors.WithStack(err)
+	}
+	return obj.CompactSerialize()
 }
 
-func (s *DefaultSigner) key(ctx context.Context, location *url.URL) (*jose.JSONWebKey, string, error) {
+func (s *DefaultSigner) key(ctx context.Context, location *url.URL) (*jose.JSONWebKey, error) {
 	keys, err := s.r.CredentialsFetcher().ResolveSets(ctx, []url.URL{*location})
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-
 	if len(keys) == 0 {
-		return nil, "", errors.Errorf("credentials: expected at least one JSON Web Key Set to be returned but got: %d", len(keys))
+		return nil, errors.Errorf("credentials: expected at least one JSON Web Key Set to be returned but got: %d", len(keys))
 	}
 
-	var pk jose.JSONWebKey
-	var kid string
 	for _, key := range keys[0].Keys {
-		switch key.Key.(type) {
-		case *mldsa.PrivateKey:
-			pk = key
-		case *mldsa.PublicKey:
-			kid = key.KeyID
-
-		case ed25519.PrivateKey:
-			pk = key
-		case ed25519.PublicKey:
-			kid = key.KeyID
-
-		case *ecdsa.PrivateKey:
-			pk = key
-		case *ecdsa.PublicKey:
-			kid = key.KeyID
-
-		case *rsa.PrivateKey:
-			pk = key
-		case *rsa.PublicKey:
-			kid = key.KeyID
-
-		case []byte:
-			pk = key
-			kid = key.KeyID
-
-		default:
-			return nil, "", errors.Errorf("credentials: unknown key type '%s'", reflect.TypeOf(key))
+		if !IsMLDSA87PrivateKey(key.Key) {
+			continue
 		}
-
-		if pk.Key != nil && kid != "" {
-			break
+		if key.Algorithm != "" && key.Algorithm != AlgorithmMLDSA87 {
+			return nil, errors.Errorf(`credentials: signing key "%s" declares unsupported algorithm "%s", only %s is allowed`, key.KeyID, key.Algorithm, AlgorithmMLDSA87)
 		}
+		if key.KeyID == "" {
+			return nil, errors.Errorf("credentials: ML-DSA-87 signing key has no kid")
+		}
+		return &key, nil
 	}
 
-	if pk.KeyID == "" {
-		return nil, "", errors.Errorf("credentials: no suitable key could be found")
-	}
-
-	if kid == "" {
-		kid = pk.KeyID
-	}
-
-	return &pk, kid, nil
+	return nil, errors.Errorf("credentials: no ML-DSA-87 signing key could be found")
 }

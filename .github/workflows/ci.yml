@@ -14,6 +14,7 @@ concurrency:
 
 env:
   CGO_ENABLED: "0"
+  GOFIPS140: "v1.26.0"
 
 jobs:
   validate:

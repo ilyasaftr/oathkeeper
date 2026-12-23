@@ -11,6 +11,7 @@ COPY oryx/go.mod oryx/go.mod
 COPY oryx/go.sum proto/go.sum
 
 ENV CGO_ENABLED=0
+ENV GOFIPS140=v1.26.0
 
 RUN go mod download
 
