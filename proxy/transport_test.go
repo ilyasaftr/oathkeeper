@@ -16,7 +16,7 @@ import (
 func TestUpstreamTransportTLSConfig(t *testing.T) {
 	require.NotNil(t, upstreamTransport.TLSClientConfig)
 	assert.Equal(t, uint16(tls.VersionTLS13), upstreamTransport.TLSClientConfig.MinVersion)
-	assert.Equal(t, []tls.CurveID{tls.MLKEM1024}, upstreamTransport.TLSClientConfig.CurvePreferences)
+	assert.Equal(t, []tls.CurveID{tls.MLKEM1024, tls.X25519MLKEM768, tls.X25519, tls.CurveP256, tls.CurveP384}, upstreamTransport.TLSClientConfig.CurvePreferences)
 	assert.Nil(t, upstreamTransport.TLSClientConfig.RootCAs)
 }
 

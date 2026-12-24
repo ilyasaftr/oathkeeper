@@ -44,13 +44,15 @@ type dependencies interface {
 // upstreamTransport is the transport used for proxied upstream requests.
 // Billing and notification upstreams require pure ML-KEM-1024 key
 // establishment (CNSA-2.0-aligned profile), which http.DefaultTransport
-// does not offer, so the curve preferences are pinned here. RootCAs is
+// does not offer, so ML-KEM-1024 is offered first here, with standard
+// curves after it for third-party upstreams that do not support it yet.
+// RootCAs is
 // left nil so the system pool (SSL_CERT_FILE) keeps applying.
 var upstreamTransport = func() *http.Transport {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSClientConfig = &tls.Config{
 		MinVersion:       tls.VersionTLS13,
-		CurvePreferences: []tls.CurveID{tls.MLKEM1024},
+		CurvePreferences: []tls.CurveID{tls.MLKEM1024, tls.X25519MLKEM768, tls.X25519, tls.CurveP256, tls.CurveP384},
 	}
 	return tr
 }()
