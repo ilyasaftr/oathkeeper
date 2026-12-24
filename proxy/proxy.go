@@ -5,6 +5,7 @@ package proxy
 
 import (
 	"context"
+	"crypto/tls"
 	"io"
 	"net/http"
 	"net/http/httputil"
@@ -39,6 +40,20 @@ type dependencies interface {
 	ProxyRequestHandler() RequestHandler
 	RuleMatcher() rule.Matcher
 }
+
+// upstreamTransport is the transport used for proxied upstream requests.
+// Billing and notification upstreams require pure ML-KEM-1024 key
+// establishment (CNSA-2.0-aligned profile), which http.DefaultTransport
+// does not offer, so the curve preferences are pinned here. RootCAs is
+// left nil so the system pool (SSL_CERT_FILE) keeps applying.
+var upstreamTransport = func() *http.Transport {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.TLSClientConfig = &tls.Config{
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.MLKEM1024},
+	}
+	return tr
+}()
 
 func NewProxy(d dependencies) *Proxy {
 	return &Proxy{d: d}
@@ -90,7 +105,7 @@ func (p *Proxy) RoundTrip(r *http.Request) (*http.Response, error) {
 			Header:     rw.header,
 		}, nil
 	} else if err == nil {
-		res, err := http.DefaultTransport.RoundTrip(r)
+		res, err := upstreamTransport.RoundTrip(r)
 		if err != nil {
 			logger.
 				WithError(errors.WithStack(err)).
