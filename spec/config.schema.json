@@ -578,8 +578,10 @@
         },
         "allowed_algorithms": {
           "type": "array",
+          "description": "Only ML-DSA-87 is accepted; defaults to ML-DSA-87 when empty.",
           "items": {
-            "type": "string"
+            "type": "string",
+            "enum": ["ML-DSA-87"]
           }
         },
         "jwks_urls": {

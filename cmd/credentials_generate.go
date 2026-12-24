@@ -21,9 +21,7 @@ var credentialsGenerateCmd = &cobra.Command{
 	Short: "Generate a key for the specified algorithm",
 	Long: `Examples:
 
-$ oathkeeper credentials generate --alg ES256 > jwks.json
-$ oathkeeper credentials generate --alg RS256 > jwks.json
-$ oathkeeper credentials generate --alg RS256 --bits 4096 > jwks.json`,
+$ oathkeeper credentials generate --alg ML-DSA-87 > jwks.json`,
 	Run: func(cmd *cobra.Command, _ []string) {
 		key, err := jwksx.GenerateSigningKeys(
 			flagx.MustGetString(cmd, "kid"),

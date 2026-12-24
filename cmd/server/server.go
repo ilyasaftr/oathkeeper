@@ -83,9 +83,16 @@ func runProxy(d driver.Registry, n *negroni.Negroni, logger *logrusx.Logger, pro
 
 		addr := d.Config().ProxyServeAddress()
 		server := graceful.WithDefaults(&http.Server{ //nolint:gosec // server intentionally configured by graceful defaults
-			Addr:         addr,
-			Handler:      otelx.NewMiddleware(n, "proxy"),
-			TLSConfig:    &tls.Config{Certificates: certs}, //nolint:gosec // TLS settings handled via configuration
+			Addr:    addr,
+			Handler: otelx.NewMiddleware(n, "proxy"),
+			TLSConfig: &tls.Config{
+				Certificates: certs,
+				// Internal listener (public edge terminates in Envoy):
+				// TLS 1.3 with pure ML-KEM-1024 only, no hybrid/classical
+				// key-exchange fallback.
+				MinVersion:       tls.VersionTLS13,
+				CurvePreferences: []tls.CurveID{tls.MLKEM1024},
+			},
 			ReadTimeout:  d.Config().ProxyReadTimeout(),
 			WriteTimeout: d.Config().ProxyWriteTimeout(),
 			IdleTimeout:  d.Config().ProxyIdleTimeout(),
@@ -129,9 +136,16 @@ func runAPI(d driver.Registry, n *negroni.Negroni, logger *logrusx.Logger, prom 
 		certs := cert(d.Config(), "api", logger)
 		addr := d.Config().APIServeAddress()
 		server := graceful.WithDefaults(&http.Server{ //nolint:gosec // server intentionally configured by graceful defaults
-			Addr:         addr,
-			Handler:      otelx.NewMiddleware(n, "api"),
-			TLSConfig:    &tls.Config{Certificates: certs}, //nolint:gosec // TLS settings handled via configuration
+			Addr:    addr,
+			Handler: otelx.NewMiddleware(n, "api"),
+			TLSConfig: &tls.Config{
+				Certificates: certs,
+				// Internal listener (public edge terminates in Envoy):
+				// TLS 1.3 with pure ML-KEM-1024 only, no hybrid/classical
+				// key-exchange fallback.
+				MinVersion:       tls.VersionTLS13,
+				CurvePreferences: []tls.CurveID{tls.MLKEM1024},
+			},
 			ReadTimeout:  d.Config().APIReadTimeout(),
 			WriteTimeout: d.Config().APIWriteTimeout(),
 			IdleTimeout:  d.Config().APIIdleTimeout(),

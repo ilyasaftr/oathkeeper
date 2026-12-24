@@ -5,7 +5,7 @@ package metricsx
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"math"
 	"net/http"
@@ -61,7 +61,7 @@ type Service struct {
 
 // Hash returns a hashed string of the value.
 func Hash(value string) string {
-	sha := sha256.Sum256([]byte(value))
+	sha := sha512.Sum512([]byte(value))
 	return hex.EncodeToString(sha[:])
 }
 

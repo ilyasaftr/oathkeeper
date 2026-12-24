@@ -5,7 +5,7 @@ package authz
 
 import (
 	"bytes"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -37,15 +37,15 @@ type AuthorizerKetoEngineACPORYConfiguration struct {
 }
 
 func (c *AuthorizerKetoEngineACPORYConfiguration) SubjectTemplateID() string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(c.Subject)))
+	return fmt.Sprintf("%x", sha512.Sum512([]byte(c.Subject)))
 }
 
 func (c *AuthorizerKetoEngineACPORYConfiguration) ActionTemplateID() string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(c.RequiredAction)))
+	return fmt.Sprintf("%x", sha512.Sum512([]byte(c.RequiredAction)))
 }
 
 func (c *AuthorizerKetoEngineACPORYConfiguration) ResourceTemplateID() string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(c.RequiredResource)))
+	return fmt.Sprintf("%x", sha512.Sum512([]byte(c.RequiredResource)))
 }
 
 type AuthorizerKetoEngineACPORY struct {

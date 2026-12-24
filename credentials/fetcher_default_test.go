@@ -25,9 +25,9 @@ import (
 )
 
 var sets = [...]json.RawMessage{
-	json.RawMessage(`{"keys":[{"use":"sig","kty":"oct","kid":"c61308cc-faef-4b98-99c3-839f513ac296","k":"I2_YrZxll-Uq65GKjnJq4u7uNub8hG5cBvlHRz03w94","alg":"HS256"}]}`),
-	json.RawMessage(`{"keys":[{"use":"sig","kty":"oct","kid":"2aeaef79-7233-4a59-95bf-e32151d3544b","k":"NJACtF9Hbivq3Q67LDtS_mbD33PHTTSlq7By7Wbm9tg","alg":"HS256"}]}`),
-	json.RawMessage(`{"keys":[{"use":"sig","kty":"oct","kid":"392e1a6b-6ae1-48b8-bea3-2fe09447805c","k":"Wp6sSiCjQQOp-bg7fifclpTpA2xrOujM7PYgP97_Sxg","alg":"HS256"},{"use":"sig","kty":"oct","kid":"8e884167-1300-4f58-8cc1-81af68f878a8","k":"oX3Vu6g_ezpwFK19EAiElxFLOLHf0R8i35WoAUQUU5w","alg":"HS256"}]}`),
+	json.RawMessage(`{"keys":[{"use":"sig","kty":"oct","kid":"c61308cc-faef-4b98-99c3-839f513ac296","k":"I2_YrZxll-Uq65GKjnJq4u7uNub8hG5cBvlHRz03w94","alg":"ML-DSA-87"}]}`),
+	json.RawMessage(`{"keys":[{"use":"sig","kty":"oct","kid":"2aeaef79-7233-4a59-95bf-e32151d3544b","k":"NJACtF9Hbivq3Q67LDtS_mbD33PHTTSlq7By7Wbm9tg","alg":"ML-DSA-87"}]}`),
+	json.RawMessage(`{"keys":[{"use":"sig","kty":"oct","kid":"392e1a6b-6ae1-48b8-bea3-2fe09447805c","k":"Wp6sSiCjQQOp-bg7fifclpTpA2xrOujM7PYgP97_Sxg","alg":"ML-DSA-87"},{"use":"sig","kty":"oct","kid":"8e884167-1300-4f58-8cc1-81af68f878a8","k":"oX3Vu6g_ezpwFK19EAiElxFLOLHf0R8i35WoAUQUU5w","alg":"ML-DSA-87"}]}`),
 	json.RawMessage(`invalid json ¯\_(ツ)_/¯`),
 }
 
@@ -166,12 +166,12 @@ func TestFetcherDefault(t *testing.T) {
 			(time.Millisecond * 100)) // wait so the fetched key reaches ttl
 	// change "alg" for "c61308cc-faef-4b98-99c3-839f513ac296",
 	// so we are sure we get the "stale" data in `name=should find the previously fetched key if the refresh request times out`
-	sets[0] = json.RawMessage(`{"keys":[{"use":"sig","kty":"oct","kid":"c61308cc-faef-4b98-99c3-839f513ac296","k":"I2_YrZxll-Uq65GKjnJq4u7uNub8hG5cBvlHRz03w94","alg":"RS256"}]}`)
+	sets[0] = json.RawMessage(`{"keys":[{"use":"sig","kty":"oct","kid":"c61308cc-faef-4b98-99c3-839f513ac296","k":"I2_YrZxll-Uq65GKjnJq4u7uNub8hG5cBvlHRz03w94","alg":"stale"}]}`)
 
 	t.Run("name=should find the previously fetched key if the refresh request times out", func(t *testing.T) {
 		key, err := s.ResolveKey(t.Context(), uris, "c61308cc-faef-4b98-99c3-839f513ac296", "sig")
 		require.NoError(t, err)
-		assert.Equal(t, "HS256", key.Algorithm)
+		assert.Equal(t, "ML-DSA-87", key.Algorithm)
 	})
 
 	t.Run("name=should fetch from s3 object storage", func(t *testing.T) {

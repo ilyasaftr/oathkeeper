@@ -6,7 +6,7 @@ package configuration
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -296,7 +296,7 @@ func (v *KoanfProvider) hashPipelineConfig(prefix, id string, marshalled []byte)
 	for _, s := range slices {
 		hashSlices = append(hashSlices, s...)
 	}
-	return fmt.Sprintf("%x", sha256.Sum256(hashSlices))
+	return fmt.Sprintf("%x", sha512.Sum512(hashSlices))
 }
 
 func (v *KoanfProvider) PipelineConfig(prefix, id string, override json.RawMessage, dest interface{}) error {

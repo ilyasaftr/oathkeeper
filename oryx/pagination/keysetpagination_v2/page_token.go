@@ -207,14 +207,7 @@ func (t *PageToken) decrypt(key [32]byte, s string) error {
 
 	dec, err := openAEAD(key, raw)
 	if err != nil {
-		// Tokens issued before the switch to a context-bound AEAD are sealed
-		// with NaCl secretbox. Remove this fallback once all tokens issued by
-		// the previous version have expired.
-		var ok bool
-		dec, ok = aead.OpenLegacySecretbox(key, raw)
-		if !ok {
-			return errors.WithStack(ErrInvalidPaginationToken())
-		}
+		return errors.WithStack(ErrInvalidPaginationToken())
 	}
 
 	if err := json.Unmarshal(dec, t); err != nil {

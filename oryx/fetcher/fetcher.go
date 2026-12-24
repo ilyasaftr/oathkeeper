@@ -6,7 +6,7 @@ package fetcher
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	stderrors "errors"
 	"fmt"
@@ -143,7 +143,7 @@ func (f *Fetcher) FetchBytes(ctx context.Context, source string) ([]byte, error)
 
 func (f *Fetcher) fetchRemote(ctx context.Context, source string) (b []byte, err error) {
 	if f.cache != nil {
-		cacheKey := sha256.Sum256([]byte(source))
+		cacheKey := sha512.Sum512([]byte(source))
 		if v, ok := f.cache.Get(cacheKey[:]); ok {
 			b = make([]byte, len(v))
 			copy(b, v)

@@ -5,6 +5,7 @@ package authn
 
 import (
 	"context"
+	"crypto/sha512"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -137,7 +138,9 @@ func (a *AuthenticatorOAuth2ClientCredentials) Config(config json.RawMessage) (*
 }
 
 func ClientCredentialsConfigToKey(cc clientcredentials.Config) string {
-	return fmt.Sprintf("%s|%s|%s:%s", cc.TokenURL, strings.Join(cc.Scopes, " "), cc.ClientID, cc.ClientSecret)
+	// Hash the key material so the client secret is never held as a
+	// plaintext cache key.
+	return fmt.Sprintf("%x", sha512.Sum512([]byte(fmt.Sprintf("%s|%s|%s:%s", cc.TokenURL, strings.Join(cc.Scopes, " "), cc.ClientID, cc.ClientSecret))))
 }
 
 func (a *AuthenticatorOAuth2ClientCredentials) TokenFromCache(config *AuthenticatorOAuth2Configuration, clientCredentials clientcredentials.Config) *oauth2.Token {

@@ -12,6 +12,7 @@ COPY middleware/rpctest/go.mod middleware/rpctest/go.mod
 COPY middleware/rpctest/go.sum middleware/rpctest/go.sum
 
 ENV CGO_ENABLED=0
+ENV GOFIPS140=v1.26.0
 
 RUN go mod download
 

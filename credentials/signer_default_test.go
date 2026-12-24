@@ -7,10 +7,8 @@ import (
 	"fmt"
 	"net/url"
 	"testing"
-	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
 	. "github.com/ory/oathkeeper/credentials"
@@ -21,44 +19,34 @@ import (
 func TestSignerDefault(t *testing.T) {
 	reg := internal.NewRegistry(t)
 	signer := NewSignerDefault(reg)
+	verifier := NewVerifierDefault(reg)
 
 	for _, src := range []string{
-		"file://../test/stub/jwks-hs.json",
-		"file://../test/stub/jwks-rsa-multiple.json",
-		"file://../test/stub/jwks-rsa-single.json",
+		"file://../test/stub/jwks-mldsa87.json",
+		"file://../test/stub/jwks-mldsa87-single.json",
 	} {
 		t.Run(fmt.Sprintf("src=%s", src), func(t *testing.T) {
 			token, err := signer.Sign(t.Context(), x.ParseURLOrPanic(src), jwt.MapClaims{"sub": "foo"})
 			require.NoError(t, err)
 
-			fetcher := NewFetcherDefault(reg, time.Second, time.Second)
-
-			_, err = verify(t, token, fetcher, src)
+			parsed, err := verifier.Verify(t.Context(), token, &ValidationContext{
+				Algorithms: []string{AlgorithmMLDSA87},
+				KeyURLs:    []url.URL{*x.ParseURLOrPanic(src)},
+			})
 			require.NoError(t, err)
+			require.True(t, parsed.Valid)
 		})
 	}
 
-}
-
-func verify(t *testing.T, token string, f Fetcher, u string) (*jwt.Token, error) {
-	to, err := jwt.ParseWithClaims(token, jwt.MapClaims{}, func(token *jwt.Token) (interface{}, error) {
-		kid, ok := token.Header["kid"].(string)
-		if !ok || kid == "" {
-			return nil, errors.New("kid")
-		}
-
-		key, err := f.ResolveKey(t.Context(), []url.URL{*x.ParseURLOrPanic(u)}, kid, "sig")
-		if err != nil {
-			return nil, errors.WithStack(err)
-		}
-
-		// transform to public key
-		if _, ok := key.Key.([]byte); !ok && !key.IsPublic() {
-			key = new(key.Public())
-		}
-
-		return key.Key, nil
-	})
-
-	return to, err
+	// Classical signing keys fail closed.
+	for _, src := range []string{
+		"file://../test/stub/jwks-hs.json",
+		"file://../test/stub/jwks-rsa-single.json",
+		"file://../test/stub/jwks-ecdsa.json",
+	} {
+		t.Run(fmt.Sprintf("reject src=%s", src), func(t *testing.T) {
+			_, err := signer.Sign(t.Context(), x.ParseURLOrPanic(src), jwt.MapClaims{"sub": "foo"})
+			require.Error(t, err)
+		})
+	}
 }

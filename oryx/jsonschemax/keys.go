@@ -6,7 +6,7 @@ package jsonschemax
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/json"
 	"fmt"
 	"math/big"
@@ -102,7 +102,7 @@ type Path struct {
 func ListPathsBytes(ctx context.Context, raw json.RawMessage, maxRecursion int16) ([]Path, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.ExtractAnnotations = true
-	id := fmt.Sprintf("%x.json", sha256.Sum256(raw))
+	id := fmt.Sprintf("%x.json", sha512.Sum512(raw))
 	if err := compiler.AddResource(id, bytes.NewReader(raw)); err != nil {
 		return nil, err
 	}

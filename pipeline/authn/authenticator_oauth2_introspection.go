@@ -5,7 +5,7 @@ package authn
 
 import (
 	"context"
-	"crypto/md5" //nolint:gosec
+	"crypto/sha512"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -314,7 +314,7 @@ func (a *AuthenticatorOAuth2Introspection) Config(config json.RawMessage) (*Auth
 		return nil, nil, errors.WithStack(err)
 	}
 
-	clientKey := fmt.Sprintf("%x", md5.Sum(rawKey)) //nolint:gosec
+	clientKey := fmt.Sprintf("%x", sha512.Sum512(rawKey))
 	a.mu.RLock()
 	client, ok := a.clientMap[clientKey]
 	a.mu.RUnlock()

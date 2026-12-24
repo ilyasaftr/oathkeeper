@@ -48,35 +48,35 @@ var idTokenTestCases = []idTokenTestCase{
 		Session: &authn.AuthenticationSession{Subject: "foo"},
 		Config:  json.RawMessage([]byte(`{"claims": "{\"custom-claim\": \"{{ print .Subject }}\", \"aud\": [\"foo\", \"bar\"]}"}`)),
 		Match:   jwt.MapClaims{"custom-claim": "foo"},
-		K:       "file://../../test/stub/jwks-hs.json",
+		K:       "file://../../test/stub/jwks-mldsa87.json",
 	},
 	{
 		Rule:    &rule.Rule{ID: "test-rule2"},
 		Session: &authn.AuthenticationSession{Subject: "foo", Extra: map[string]interface{}{"abc": "value1"}},
 		Config:  json.RawMessage([]byte(`{"claims": "{\"custom-claim\": \"{{ print .Extra.abc }}\", \"aud\": [\"foo\", \"bar\"]}"}`)),
 		Match:   jwt.MapClaims{"custom-claim": "value1"},
-		K:       "file://../../test/stub/jwks-rsa-multiple.json",
+		K:       "file://../../test/stub/jwks-mldsa87.json",
 	},
 	{
 		Rule:    &rule.Rule{ID: "test-rule3"},
 		Session: &authn.AuthenticationSession{Subject: "foo", Extra: map[string]interface{}{"abc": "value1", "def": "value2"}},
 		Config:  json.RawMessage([]byte(`{"claims": "{\"custom-claim\": \"{{ print .Extra.abc }}/{{ print .Extra.def }}\", \"aud\": [\"foo\", \"bar\"]}"}`)),
 		Match:   jwt.MapClaims{"custom-claim": "value1/value2"},
-		K:       "file://../../test/stub/jwks-ecdsa.json",
+		K:       "file://../../test/stub/jwks-mldsa87.json",
 	},
 	{
 		Rule:    &rule.Rule{ID: "test-rule4"},
 		Session: &authn.AuthenticationSession{Subject: "foo", Extra: map[string]interface{}{"abc": "value1", "def": "value2"}},
 		Config:  json.RawMessage([]byte(`{"claims": "{\"custom-claim\": \"{{ print .Extra.abc }}\", \"custom-claim2\": \"{{ print .Extra.def }}\", \"aud\": [\"foo\", \"bar\"]}"}`)),
 		Match:   jwt.MapClaims{"custom-claim": "value1", "custom-claim2": "value2"},
-		K:       "file://../../test/stub/jwks-ecdsa.json",
+		K:       "file://../../test/stub/jwks-mldsa87.json",
 	},
 	{
 		Rule:    &rule.Rule{ID: "test-rule5"},
 		Session: &authn.AuthenticationSession{},
 		Config:  json.RawMessage([]byte(`{"bad": "key"}`)),
 		Match:   jwt.MapClaims{},
-		K:       "file://../../test/stub/jwks-hs.json",
+		K:       "file://../../test/stub/jwks-mldsa87.json",
 		Err:     errors.New(`mutator matching this route is misconfigured or disabled`),
 	},
 	{
@@ -84,7 +84,7 @@ var idTokenTestCases = []idTokenTestCase{
 		Session: &authn.AuthenticationSession{Subject: "foo", Extra: map[string]interface{}{}},
 		Config:  json.RawMessage([]byte(`{"claims": "{\"custom-claim\": \"{{ print .Extra.def }}\", \"aud\": [\"foo\", \"bar\"]}"}`)),
 		Match:   jwt.MapClaims{"custom-claim": ""},
-		K:       "file://../../test/stub/jwks-rsa-multiple.json",
+		K:       "file://../../test/stub/jwks-mldsa87.json",
 	},
 	{
 		Rule: &rule.Rule{ID: "test-rule7"},
@@ -104,21 +104,21 @@ var idTokenTestCases = []idTokenTestCase{
 			"custom-claim2": 3.14159,
 			"custom-claim3": true,
 		},
-		K: "file://../../test/stub/jwks-ecdsa.json",
+		K: "file://../../test/stub/jwks-mldsa87.json",
 	},
 	{
 		Rule:    &rule.Rule{ID: "test-rule8"},
 		Session: &authn.AuthenticationSession{Subject: "foo", Extra: map[string]interface{}{"example.com/some-claims": []string{"Foo", "Bar"}}},
 		Config:  json.RawMessage([]byte(`{"claims":"{\"custom-claim\": \"{{- (index .Extra \"example.com/some-claims\") | join \",\" -}}\", \"aud\": [\"foo\", \"bar\"]}"}`)),
 		Match:   jwt.MapClaims{"custom-claim": "Foo,Bar"},
-		K:       "file://../../test/stub/jwks-hs.json",
+		K:       "file://../../test/stub/jwks-mldsa87.json",
 	},
 	{
 		Rule:    &rule.Rule{ID: "test-rule9"},
 		Session: &authn.AuthenticationSession{Subject: "foo", Extra: map[string]interface{}{"malicious": "evil"}},
 		Config:  json.RawMessage([]byte(`{"claims": "{\"iss\": \"{{ print .Extra.malicious }}\", \"aud\": [\"foo\", \"bar\"]}"}`)),
 		Match:   jwt.MapClaims{},
-		K:       "file://../../test/stub/jwks-ecdsa.json",
+		K:       "file://../../test/stub/jwks-mldsa87.json",
 	},
 	{
 		Rule: &rule.Rule{ID: "test-rule10"},
@@ -133,7 +133,7 @@ var idTokenTestCases = []idTokenTestCase{
 			"custom-claim":  "value1",
 			"custom-claim2": "pass",
 		},
-		K: "file://../../test/stub/jwks-ecdsa.json",
+		K: "file://../../test/stub/jwks-mldsa87.json",
 	},
 	{
 		Rule: &rule.Rule{ID: "test-rule11"},
@@ -148,7 +148,7 @@ var idTokenTestCases = []idTokenTestCase{
 			"custom-claim":  "value1",
 			"custom-claim2": "",
 		},
-		K: "file://../../test/stub/jwks-ecdsa.json",
+		K: "file://../../test/stub/jwks-mldsa87.json",
 	},
 	{
 		Rule: &rule.Rule{ID: "test-rule12"},
@@ -163,7 +163,7 @@ var idTokenTestCases = []idTokenTestCase{
 			"custom-claim":  "value1",
 			"custom-claim2": "",
 		},
-		K: "file://../../test/stub/jwks-ecdsa.json",
+		K: "file://../../test/stub/jwks-mldsa87.json",
 	},
 	{
 		Rule:    &rule.Rule{ID: "test-rule13"},
@@ -171,7 +171,7 @@ var idTokenTestCases = []idTokenTestCase{
 		Config:  json.RawMessage([]byte(`{"claims": "{\"custom-claim\": \"{{ print .Subject }}\", \"aud\": [\"foo\", \"bar\"]}"}`)),
 		Match:   jwt.MapClaims{"custom-claim": "foo"},
 		Ttl:     30 * time.Second,
-		K:       "file://../../test/stub/jwks-hs.json",
+		K:       "file://../../test/stub/jwks-mldsa87.json",
 	},
 }
 
@@ -208,7 +208,7 @@ func TestMutatorIDToken(t *testing.T) {
 
 					token := parseToken(tc.Session.Header)
 					result, err := reg.CredentialsVerifier().Verify(context.Background(), token, &credentials.ValidationContext{
-						Algorithms: []string{"RS256", "HS256", "ES256"},
+						Algorithms: []string{"ML-DSA-87"},
 						Audiences:  []string{"foo", "bar"},
 						KeyURLs:    []url.URL{*x.ParseURLOrPanic(tc.K)},
 					})
@@ -236,7 +236,7 @@ func TestMutatorIDToken(t *testing.T) {
 			}
 
 			session := &authn.AuthenticationSession{Subject: "foo", Extra: map[string]interface{}{"bar": "baz"}}
-			config := json.RawMessage(`{"ttl": "100ms", "claims": "{\"foo\": \"{{ print .Extra.bar }}\", \"aud\": [\"foo\"]}", "jwks_url": "file://../../test/stub/jwks-ecdsa.json"}`)
+			config := json.RawMessage(`{"ttl": "100ms", "claims": "{\"foo\": \"{{ print .Extra.bar }}\", \"aud\": [\"foo\"]}", "jwks_url": "file://../../test/stub/jwks-mldsa87.json"}`)
 
 			t.Run("subcase=different tokens because expired", func(t *testing.T) {
 				config, _ := sjson.SetBytes(config, "ttl", "1ms")
@@ -273,7 +273,7 @@ func TestMutatorIDToken(t *testing.T) {
 
 			t.Run("subcase=different tokens because claim options changed", func(t *testing.T) {
 				prev := mutate(t, *session, config)
-				config := json.RawMessage(`{"ttl": "3s", "claims": "{\"foo\": \"{{ print .Extra.bar }}\", \"aud\": [\"not-foo\"]}", "jwks_url": "file://../../test/stub/jwks-ecdsa.json"}`)
+				config := json.RawMessage(`{"ttl": "3s", "claims": "{\"foo\": \"{{ print .Extra.bar }}\", \"aud\": [\"not-foo\"]}", "jwks_url": "file://../../test/stub/jwks-mldsa87.json"}`)
 				assert.NotEqual(t, prev, mutate(t, *session, config))
 			})
 
@@ -295,7 +295,7 @@ func TestMutatorIDToken(t *testing.T) {
 
 			t.Run("subcase=different tokens because JWKS source changed", func(t *testing.T) {
 				prev := mutate(t, *session, config)
-				config, _ := sjson.SetBytes(config, "jwks_url", "file://../../test/stub/jwks-hs.json")
+				config, _ := sjson.SetBytes(config, "jwks_url", "file://../../test/stub/jwks-mldsa87-single.json")
 				assert.NotEqual(t, prev, mutate(t, *session, config))
 			})
 		})
@@ -304,8 +304,8 @@ func TestMutatorIDToken(t *testing.T) {
 			tc := idTokenTestCase{
 				Rule:    &rule.Rule{ID: "test-rule"},
 				Session: &authn.AuthenticationSession{Subject: "foo", Extra: map[string]interface{}{"abc": "value1", "def": "value2"}},
-				Config:  json.RawMessage([]byte(`{"claims": "{\"custom-claim\": \"{{ print .Extra.abc }}/{{ print .Extra.def }}\", \"aud\": [\"foo\", \"bar\"]}", "jwks_url": "file://../../test/stub/jwks-ecdsa.json"}`)),
-				K:       "file://../../test/stub/jwks-ecdsa.json",
+				Config:  json.RawMessage([]byte(`{"claims": "{\"custom-claim\": \"{{ print .Extra.abc }}/{{ print .Extra.def }}\", \"aud\": [\"foo\", \"bar\"]}", "jwks_url": "file://../../test/stub/jwks-mldsa87.json"}`)),
+				K:       "file://../../test/stub/jwks-mldsa87.json",
 			}
 			cache := template.New("rules")
 
@@ -320,7 +320,7 @@ func TestMutatorIDToken(t *testing.T) {
 
 			token := strings.Replace(tc.Session.Header.Get("Authorization"), "Bearer ", "", 1)
 			result, err := reg.CredentialsVerifier().Verify(context.Background(), token, &credentials.ValidationContext{
-				Algorithms: []string{"RS256", "HS256", "ES256"},
+				Algorithms: []string{"ML-DSA-87"},
 				Audiences:  []string{"override"},
 				KeyURLs:    []url.URL{*x.ParseURLOrPanic(tc.K)},
 			})
@@ -377,9 +377,9 @@ func BenchmarkMutatorIDToken(b *testing.B) {
 	require.NoError(b, err)
 
 	for alg, key := range map[string]string{
-		"RS256": "file://../../test/stub/jwks-rsa-multiple.json",
-		"HS256": "file://../../test/stub/jwks-hs.json",
-		"ES256": "file://../../test/stub/jwks-ecdsa.json",
+		"RS256": "file://../../test/stub/jwks-mldsa87.json",
+		"HS256": "file://../../test/stub/jwks-mldsa87.json",
+		"ES256": "file://../../test/stub/jwks-mldsa87.json",
 	} {
 		b.Run("alg="+alg, func(b *testing.B) {
 			for _, enableCache := range []bool{true, false} {

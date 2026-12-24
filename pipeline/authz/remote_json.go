@@ -5,7 +5,7 @@ package authz
 
 import (
 	"bytes"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -40,7 +40,7 @@ type AuthorizerRemoteJSONRetryConfiguration struct {
 
 // PayloadTemplateID returns a string with which to associate the payload template.
 func (c *AuthorizerRemoteJSONConfiguration) PayloadTemplateID() string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(c.Payload)))
+	return fmt.Sprintf("%x", sha512.Sum512([]byte(c.Payload)))
 }
 
 // AuthorizerRemoteJSON implements the Authorizer interface.

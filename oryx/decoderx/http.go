@@ -6,7 +6,7 @@ package decoderx
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -176,7 +176,7 @@ func HTTPJSONSchemaCompiler(ref string, compiler *jsonschema.Compiler) HTTPDecod
 // HTTPRawJSONSchemaCompiler uses a JSON Schema Compiler with the provided JSON Schema in raw byte form.
 func HTTPRawJSONSchemaCompiler(raw []byte) (HTTPDecoderOption, error) {
 	compiler := jsonschema.NewCompiler()
-	id := fmt.Sprintf("%x.json", sha256.Sum256(raw))
+	id := fmt.Sprintf("%x.json", sha512.Sum512(raw))
 	if err := compiler.AddResource(id, bytes.NewReader(raw)); err != nil {
 		return nil, err
 	}
