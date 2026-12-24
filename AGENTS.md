@@ -7,15 +7,20 @@ supports the future when platforms catch up; keep global-standard fallback
 (ES256/RS256, X25519MLKEM768, SHA-256 protocol hashes) where real users or third
 parties control their side; where only one choice is possible and Klawu controls
 both ends, always choose ML-DSA-87 / the CNSA algorithm with no fallback. Never
-a middle option (ML-DSA-44/65, ML-KEM-768) as future target. ML-DSA is
-signatures only, never encryption/hash/MAC.
+a middle option (ML-DSA-44/65, ML-KEM-768) as future target where Klawu controls
+both ends; user-controlled authenticators use the descending passkey ladder
+below (Ilyasa, 2026-12-24). ML-DSA is signatures only, never
+encryption/hash/MAC.
 
 - Signatures: ML-DSA-87 pure preferred. Klawu both-ends surfaces (ID tokens,
   DPoP, internal JWT/mTLS, Talos, audit/invoice, CLI device): ML-DSA-87 only.
-  User/third-party surfaces: 87 first, standard fallback (passkeys ES256/RS256;
-  social RS256 AAL1 + step-up, no Apple; Web Bot Auth ML-DSA-87 preferred,
-  Ed25519 standard fallback only; ML-DSA-44/65 acceptance removed (middle
-  tier)).
+  User/third-party surfaces: 87 first, standard fallback (passkey ladder
+  ML-DSA-87 -> ML-DSA-65 -> ML-DSA-44 -> ES512 -> ES384 -> EdDSA -> ES256 ->
+  RS256, COSE [-50, -49, -48, -36, -35, -8, -7, -257], algorithm recorded per
+  credential, refresh stronger-only and never ES256 in refresh; social RS256
+  AAL1 + step-up, no Apple; Web Bot Auth ML-DSA-87 preferred, Ed25519 standard
+  fallback only; ML-DSA-44/65 acceptance removed there (middle tier on a
+  Klawu-controlled verification surface)).
 - Key establishment: ML-KEM-1024 preferred internal (SecP384r1MLKEM1024
   transitional); public edge X25519MLKEM768 hybrid fallback.
 - Encryption/AEAD: AES-256-GCM. Hash/HMAC/KDF: SHA-512 default, SHA-384 where
