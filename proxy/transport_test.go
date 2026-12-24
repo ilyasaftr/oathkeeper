@@ -5,6 +5,7 @@ package proxy
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -36,12 +37,14 @@ func TestUpstreamTransportMLKEM1024Handshake(t *testing.T) {
 
 	tr := upstreamTransport.Clone()
 	tr.TLSClientConfig = upstreamTransport.TLSClientConfig.Clone()
-	tr.TLSClientConfig.InsecureSkipVerify = true // test certificate only
+	pool := x509.NewCertPool()
+	pool.AddCert(srv.Certificate())
+	tr.TLSClientConfig.RootCAs = pool
 	client := &http.Client{Transport: tr}
 
 	res, err := client.Get(srv.URL)
 	require.NoError(t, err)
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	assert.Equal(t, http.StatusOK, res.StatusCode)
 	require.NotNil(t, res.TLS)
 	assert.Equal(t, tls.MLKEM1024, res.TLS.CurveID)
