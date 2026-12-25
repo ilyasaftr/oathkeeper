@@ -109,6 +109,10 @@ func (a *AuthenticatorBearerToken) Config(config json.RawMessage) (*Authenticato
 		return nil, NewErrAuthenticatorMisconfigured(a, err)
 	}
 
+	if _, _, _, err := c.HTTPClient.Resolved(); err != nil {
+		return nil, NewErrAuthenticatorMisconfigured(a, err)
+	}
+
 	if len(c.ExtraFrom) == 0 {
 		c.ExtraFrom = "extra"
 	}

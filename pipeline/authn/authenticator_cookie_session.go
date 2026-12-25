@@ -120,6 +120,10 @@ func (a *AuthenticatorCookieSession) Config(config json.RawMessage) (*Authentica
 		return nil, NewErrAuthenticatorMisconfigured(a, err)
 	}
 
+	if _, _, _, err := c.HTTPClient.Resolved(); err != nil {
+		return nil, NewErrAuthenticatorMisconfigured(a, err)
+	}
+
 	if len(c.ExtraFrom) == 0 {
 		c.ExtraFrom = "extra"
 	}

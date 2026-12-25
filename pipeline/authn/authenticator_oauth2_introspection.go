@@ -315,6 +315,10 @@ func (a *AuthenticatorOAuth2Introspection) Config(config json.RawMessage) (*Auth
 		return nil, nil, NewErrAuthenticatorMisconfigured(a, err)
 	}
 
+	if _, _, _, err := c.HTTPClient.Resolved(); err != nil {
+		return nil, nil, NewErrAuthenticatorMisconfigured(a, err)
+	}
+
 	rawKey, err := json.Marshal(&c)
 	if err != nil {
 		return nil, nil, errors.WithStack(err)
