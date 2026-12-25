@@ -15,6 +15,7 @@ import (
 	"github.com/pkg/errors"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
+	"github.com/ory/oathkeeper/helper"
 	"github.com/ory/oathkeeper/pipeline"
 	"github.com/ory/oathkeeper/pipeline/authn"
 	"github.com/ory/x/httpx"
@@ -65,8 +66,9 @@ type cacheConfig struct {
 }
 
 type MutatorHydratorConfig struct {
-	Api   externalAPIConfig `json:"api"`
-	Cache cacheConfig       `json:"cache"`
+	Api        externalAPIConfig       `json:"api"`
+	Cache      cacheConfig             `json:"cache"`
+	HTTPClient helper.HTTPClientConfig `json:"http_client"`
 }
 
 func NewMutatorHydrator(d dependencies) *MutatorHydrator {
@@ -156,9 +158,12 @@ func (a *MutatorHydrator) Mutate(r *http.Request, session *authn.AuthenticationS
 	}
 	req.Header.Set(contentTypeHeaderKey, contentTypeJSONHeaderValue)
 
-	client := http.DefaultClient
+	client, err := helper.NewBoundedHTTPClient(cfg.HTTPClient, nil)
+	if err != nil {
+		return NewErrMutatorMisconfigured(a, err)
+	}
 	if a.d.Tracer(r.Context()).IsLoaded() {
-		client = &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}
+		client.Transport = otelhttp.NewTransport(client.Transport)
 	}
 	if cfg.Api.Retry != nil {
 		giveUpAfter := time.Second
@@ -181,7 +186,22 @@ func (a *MutatorHydrator) Mutate(r *http.Request, session *authn.AuthenticationS
 			httpx.ResilientClientWithConnectionTimeout(giveUpAfter),
 			httpx.ResilientClientWithMaxRetryWait(maxRetryDelay),
 		}
-		client = httpx.NewResilientClient(clientOpts...).StandardClient()
+		if cfg.HTTPClient.Retries != nil {
+			clientOpts = append(clientOpts, httpx.ResilientClientWithMaxRetry(*cfg.HTTPClient.Retries))
+		}
+		boundedTransport, err := helper.BoundedTransport(cfg.HTTPClient)
+		if err != nil {
+			return NewErrMutatorMisconfigured(a, err)
+		}
+		boundedTimeout, _, _, err := cfg.HTTPClient.Resolved()
+		if err != nil {
+			return NewErrMutatorMisconfigured(a, err)
+		}
+		resilient := httpx.NewResilientClient(clientOpts...)
+		resilient.HTTPClient.Transport = boundedTransport
+		client = resilient.StandardClient()
+		client.Timeout = boundedTimeout
+		client.Transport = otelhttp.NewTransport(client.Transport)
 	}
 
 	res, err := client.Do(req.WithContext(r.Context()))
@@ -203,7 +223,11 @@ func (a *MutatorHydrator) Mutate(r *http.Request, session *authn.AuthenticationS
 	}
 
 	sessionFromUpstream := authn.AuthenticationSession{}
-	err = json.NewDecoder(res.Body).Decode(&sessionFromUpstream)
+	bounded, err := helper.BoundedBodyReader(res, cfg.HTTPClient)
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	err = json.NewDecoder(bounded).Decode(&sessionFromUpstream)
 	if err != nil {
 		return errors.WithStack(err)
 	}

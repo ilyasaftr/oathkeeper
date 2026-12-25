@@ -19,6 +19,7 @@ import (
 	"github.com/pkg/errors"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/trace"
+	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
 
 	"github.com/ory/fosite"
@@ -42,6 +43,7 @@ type AuthenticatorOAuth2IntrospectionConfiguration struct {
 	IntrospectionRequestHeaders map[string]string                                     `json:"introspection_request_headers"`
 	Retry                       *AuthenticatorOAuth2IntrospectionRetryConfiguration   `json:"retry"`
 	Cache                       cacheConfig                                           `json:"cache"`
+	HTTPClient                  helper.HTTPClientConfig                               `json:"http_client"`
 }
 
 type AuthenticatorOAuth2IntrospectionPreAuthConfiguration struct {
@@ -235,7 +237,11 @@ func (a *AuthenticatorOAuth2Introspection) Authenticate(r *http.Request, session
 			return errors.Errorf("Introspection returned status code %d but expected %d", resp.StatusCode, http.StatusOK)
 		}
 
-		if err := json.NewDecoder(resp.Body).Decode(&i); err != nil {
+		bounded, err := helper.BoundedBodyReader(resp, cf.HTTPClient)
+		if err != nil {
+			return errors.WithStack(err)
+		}
+		if err := json.NewDecoder(bounded).Decode(&i); err != nil {
 			return errors.WithStack(err)
 		}
 	}
@@ -359,11 +365,33 @@ func (a *AuthenticatorOAuth2Introspection) Config(config json.RawMessage) (*Auth
 			return nil, nil, errors.WithStack(err)
 		}
 
-		client = httpx.NewResilientClient(
+		boundedTimeout, _, _, err := c.HTTPClient.Resolved()
+		if err != nil {
+			return nil, nil, NewErrAuthenticatorMisconfigured(a, err)
+		}
+		transport, err := helper.BoundedTransport(c.HTTPClient)
+		if err != nil {
+			return nil, nil, NewErrAuthenticatorMisconfigured(a, err)
+		}
+		opts := []httpx.ResilientOptions{
 			httpx.ResilientClientWithMaxRetryWait(maxWait),
 			httpx.ResilientClientWithConnectionTimeout(timeout),
-		).StandardClient()
-		client.Transport = otelhttp.NewTransport(rt, otelhttp.WithTracerProvider(a.d.Tracer(context.Background()).Provider()))
+		}
+		if c.HTTPClient.Retries != nil {
+			opts = append(opts, httpx.ResilientClientWithMaxRetry(*c.HTTPClient.Retries))
+		}
+		resilient := httpx.NewResilientClient(opts...)
+		if rt == nil {
+			rt = transport
+		} else if oauthTransport, ok := rt.(*oauth2.Transport); ok {
+			oauthTransport.Base = transport
+		}
+		resilient.HTTPClient.Transport = rt
+		client = resilient.StandardClient()
+		if boundedTimeout > 0 {
+			client.Timeout = boundedTimeout
+		}
+		client.Transport = otelhttp.NewTransport(client.Transport, otelhttp.WithTracerProvider(a.d.Tracer(context.Background()).Provider()))
 		a.mu.Lock()
 		a.clientMap[clientKey] = client
 		a.mu.Unlock()
