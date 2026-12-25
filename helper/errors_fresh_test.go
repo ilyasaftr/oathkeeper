@@ -6,9 +6,10 @@ package helper_test
 import (
 	"testing"
 
-	"github.com/ory/herodot"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ory/herodot"
 
 	"github.com/ory/oathkeeper/helper"
 )
