@@ -47,8 +47,7 @@ func TestFetcherDefaultBounds(t *testing.T) {
 
 	t.Run("redirect chain beyond the bound is rejected", func(t *testing.T) {
 		t.Parallel()
-		var srv *httptest.Server
-		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var n int
 			_, _ = fmt.Sscanf(r.URL.Path, "/r%d", &n)
 			http.Redirect(w, r, fmt.Sprintf("/r%d", n+1), http.StatusFound)
