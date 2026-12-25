@@ -15,6 +15,8 @@ on:
 permissions:
   contents: read
   packages: write
+  id-token: write
+  attestations: write
 
 env:
   REGISTRY: ghcr.io
@@ -67,8 +69,8 @@ jobs:
           file: ${{ env.DOCKERFILE }}
           platforms: ${{ matrix.platform }}
           push: true
-          provenance: false
-          sbom: false
+          provenance: mode=max
+          sbom: true
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
@@ -126,3 +128,57 @@ jobs:
       - name: Inspect image
         run: |
           docker buildx imagetools inspect "${REGISTRY}/${IMAGE_NAME}:latest"
+
+      - name: Resolve merged manifest digest
+        id: merged
+        run: |
+          image="${REGISTRY}/${IMAGE_NAME}"
+          digest=$(docker buildx imagetools inspect "$image:latest" --format '{{ .Manifest.Digest }}')
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v4
+
+      - name: Install syft
+        uses: anchore/sbom-action/download-syft@v0
+
+      - name: Generate SBOMs for merged image (per platform)
+        run: |
+          for platform in linux/amd64 linux/arm64; do
+            syft "${{ steps.merged.outputs.image }}@${{ steps.merged.outputs.digest }}" \
+              --platform "$platform" \
+              -o "spdx-json=sbom-${platform#linux/}.spdx.json"
+          done
+
+      - name: Upload SBOM artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ github.sha }}
+          path: sbom-*.spdx.json
+          if-no-files-found: error
+          retention-days: 90
+
+      # Keyless signing via GitHub OIDC (Fulcio/Rekor). Cosign has no
+      # production ML-DSA support yet (experimental tracking issue
+      # sigstore/cosign#5269; public-good instance is classical ECDSA P-256),
+      # so this is the strongest supported scheme today. See
+      # docs/klawu-image-signing.md for verification and the ML-DSA note.
+      - name: Sign merged image (keyless)
+        run: |
+          cosign sign --yes \
+            "${{ steps.merged.outputs.image }}@${{ steps.merged.outputs.digest }}"
+
+      - name: Attest SBOMs (keyless, per platform)
+        run: |
+          for sbom in sbom-amd64.spdx.json sbom-arm64.spdx.json; do
+            cosign attest --yes --type spdxjson --predicate "$sbom" \
+              "${{ steps.merged.outputs.image }}@${{ steps.merged.outputs.digest }}"
+          done
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ steps.merged.outputs.image }}
+          subject-digest: ${{ steps.merged.outputs.digest }}
+          push-to-registry: true
