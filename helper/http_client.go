@@ -6,11 +6,14 @@ package helper
 import (
 	"context"
 	"crypto/sha512"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -44,6 +47,129 @@ type HTTPClientConfig struct {
 	AllowedPrivateHosts []string `json:"allowed_private_hosts,omitempty"`
 	// MaxRedirects defaults to 5; 0 = do not follow redirects.
 	MaxRedirects *int `json:"max_redirects,omitempty"`
+	// TLS optionally pins outbound TLS (curve preferences, minimum
+	// version, CA bundle). Nil keeps Go's default client behavior.
+	TLS *HTTPClientTLSConfig `json:"tls,omitempty"`
+}
+
+// HTTPClientTLSConfig pins outbound TLS for handlers whose endpoint
+// requires a specific key-establishment group. Keto's native HTTPS
+// listener accepts only pure MLKEM1024 over TLS 1.3, which Go's default
+// client does not offer, so its remote_json authorizer sets
+// curve_preferences to ["MLKEM1024"] and min_version to "1.3".
+type HTTPClientTLSConfig struct {
+	// CurvePreferences is the exact, ordered list of key-establishment
+	// groups to offer, by Go tls.CurveID name: MLKEM1024,
+	// X25519MLKEM768, X25519, P256, P384, P521. Listing only MLKEM1024
+	// refuses classical-only servers instead of falling back.
+	CurvePreferences []string `json:"curve_preferences,omitempty"`
+	// MinVersion is "1.2" or "1.3". ML-KEM groups imply "1.3" when
+	// unset and reject an explicit "1.2".
+	MinVersion string `json:"min_version,omitempty"`
+	// CAFile is a PEM CA bundle used as the only trust root. Empty
+	// uses the system pool, which honors SSL_CERT_FILE.
+	CAFile string `json:"ca_file,omitempty"`
+}
+
+// httpClientCurves maps config curve names to Go curve IDs. Names are
+// exact and case-sensitive so a typo fails config validation instead
+// of silently negotiating something else.
+var httpClientCurves = map[string]tls.CurveID{
+	"MLKEM1024":      tls.MLKEM1024,
+	"X25519MLKEM768": tls.X25519MLKEM768,
+	"X25519":         tls.X25519,
+	"P256":           tls.CurveP256,
+	"P384":           tls.CurveP384,
+	"P521":           tls.CurveP521,
+}
+
+// validate checks the TLS pin's shape. It does not read CAFile; that
+// happens when the transport is built.
+func (t *HTTPClientTLSConfig) validate() error {
+	if t == nil {
+		return nil
+	}
+	if len(t.CurvePreferences) == 0 && t.MinVersion == "" && t.CAFile == "" {
+		return fmt.Errorf("http_client.tls must set at least one of curve_preferences, min_version, ca_file")
+	}
+	seen := make(map[string]bool, len(t.CurvePreferences))
+	mlkem := false
+	for _, name := range t.CurvePreferences {
+		if _, ok := httpClientCurves[name]; !ok {
+			return fmt.Errorf("http_client.tls.curve_preferences: unknown curve %q (want MLKEM1024, X25519MLKEM768, X25519, P256, P384 or P521)", name)
+		}
+		if seen[name] {
+			return fmt.Errorf("http_client.tls.curve_preferences: duplicate curve %q", name)
+		}
+		seen[name] = true
+		if name == "MLKEM1024" || name == "X25519MLKEM768" {
+			mlkem = true
+		}
+	}
+	switch t.MinVersion {
+	case "", "1.2", "1.3":
+	default:
+		return fmt.Errorf("http_client.tls.min_version %q is not supported (want \"1.2\" or \"1.3\")", t.MinVersion)
+	}
+	if mlkem && t.MinVersion == "1.2" {
+		return fmt.Errorf("http_client.tls: ML-KEM curve preferences require min_version \"1.3\"")
+	}
+	return nil
+}
+
+// tlsConfig builds the client TLS config for the pin, preserving any
+// unrelated fields (certificates, ServerName) from a base transport's
+// config. Roots come from CAFile when set, else the base config's
+// RootCAs when set, else the system pool (SSL_CERT_FILE).
+func (t *HTTPClientTLSConfig) tlsConfig(base *tls.Config) (*tls.Config, error) {
+	if base != nil && base.InsecureSkipVerify {
+		return nil, fmt.Errorf("http_client.tls: base transport has InsecureSkipVerify set, refusing to pin TLS on an unverified transport")
+	}
+	var cfg *tls.Config
+	if base != nil {
+		cfg = base.Clone()
+	} else {
+		cfg = &tls.Config{}
+	}
+	if len(t.CurvePreferences) > 0 {
+		cfg.CurvePreferences = make([]tls.CurveID, 0, len(t.CurvePreferences))
+		for _, name := range t.CurvePreferences {
+			cfg.CurvePreferences = append(cfg.CurvePreferences, httpClientCurves[name])
+		}
+	}
+	switch t.MinVersion {
+	case "1.2":
+		cfg.MinVersion = tls.VersionTLS12
+	case "1.3":
+		cfg.MinVersion = tls.VersionTLS13
+	case "":
+		// An ML-KEM pin without an explicit floor still means TLS 1.3
+		// only; never let it negotiate down.
+		for _, curve := range cfg.CurvePreferences {
+			if curve == tls.MLKEM1024 || curve == tls.X25519MLKEM768 {
+				cfg.MinVersion = tls.VersionTLS13
+			}
+		}
+	}
+	switch {
+	case t.CAFile != "":
+		pemBytes, err := os.ReadFile(t.CAFile) //nolint:gosec // operator-configured CA bundle path
+		if err != nil {
+			return nil, fmt.Errorf("http_client.tls.ca_file: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pemBytes) {
+			return nil, fmt.Errorf("http_client.tls.ca_file %q contains no certificates", t.CAFile)
+		}
+		cfg.RootCAs = pool
+	case cfg.RootCAs == nil:
+		pool, err := x509.SystemCertPool()
+		if err != nil {
+			return nil, fmt.Errorf("http_client.tls: loading system roots (SSL_CERT_FILE): %w", err)
+		}
+		cfg.RootCAs = pool
+	}
+	return cfg, nil
 }
 
 const (
@@ -83,6 +209,10 @@ func (c HTTPClientConfig) Resolved() (timeout time.Duration, maxBytes int64, all
 	}
 	if c.MaxRedirects != nil && *c.MaxRedirects < 0 {
 		return 0, 0, false, fmt.Errorf("http_client.max_redirects must not be negative")
+	}
+
+	if err := c.TLS.validate(); err != nil {
+		return 0, 0, false, err
 	}
 
 	allowPrivate = c.AllowPrivateIPs == nil || *c.AllowPrivateIPs
@@ -141,14 +271,35 @@ func boundedTransport(cfg HTTPClientConfig, allowPrivate bool, base http.RoundTr
 	case *http.Transport:
 		tr = b.Clone()
 	default:
-		// Instrumented/custom RoundTripper: wrap it, but the dial guard
-		// cannot be injected. Only acceptable when private IPs are
-		// allowed; fail closed otherwise instead of silently skipping
-		// the guard.
+		// Instrumented/custom RoundTripper: wrap it, but neither the
+		// dial guard nor a TLS pin can be injected. Only acceptable
+		// when neither is configured; fail closed otherwise instead
+		// of silently skipping the guard or the pin.
 		if !allowPrivate {
 			return nil, fmt.Errorf("http_client: allow_private_ips=false requires an *http.Transport base")
 		}
+		if cfg.TLS != nil {
+			return nil, fmt.Errorf("http_client.tls requires an *http.Transport base")
+		}
 		return base, nil
+	}
+
+	if cfg.TLS != nil {
+		// A transport that dials TLS itself ignores TLSClientConfig,
+		// so the pin would silently not apply. Fail closed.
+		if tr.DialTLS != nil || tr.DialTLSContext != nil {
+			return nil, fmt.Errorf("http_client.tls: base transport sets DialTLS/DialTLSContext, which bypasses the TLS pin")
+		}
+		tlsCfg, err := cfg.TLS.tlsConfig(tr.TLSClientConfig)
+		if err != nil {
+			return nil, err
+		}
+		tr.TLSClientConfig = tlsCfg
+		if tr.TLSNextProto == nil {
+			// A non-nil TLSClientConfig conservatively disables
+			// HTTP/2; keep attempting it like DefaultTransport does.
+			tr.ForceAttemptHTTP2 = true
+		}
 	}
 
 	if !allowPrivate {

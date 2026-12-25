@@ -256,6 +256,10 @@ func (a *MutatorHydrator) Config(config json.RawMessage) (*MutatorHydratorConfig
 		return nil, NewErrMutatorMisconfigured(a, err)
 	}
 
+	if _, _, _, err := c.HTTPClient.Resolved(); err != nil {
+		return nil, NewErrMutatorMisconfigured(a, err)
+	}
+
 	if c.Cache.Enabled {
 		var err error
 		c.Cache.ttl, err = time.ParseDuration(c.Cache.TTL)
