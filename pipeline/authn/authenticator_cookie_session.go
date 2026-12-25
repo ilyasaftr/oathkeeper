@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/url"
 
@@ -33,16 +32,29 @@ func init() {
 type AuthenticatorCookieSessionFilter struct{}
 
 type AuthenticatorCookieSessionConfiguration struct {
-	Only               []string          `json:"only"`
-	CheckSessionURL    string            `json:"check_session_url"`
-	PreserveQuery      bool              `json:"preserve_query"`
-	PreservePath       bool              `json:"preserve_path"`
-	ExtraFrom          string            `json:"extra_from"`
-	SubjectFrom        string            `json:"subject_from"`
-	PreserveHost       bool              `json:"preserve_host"`
-	ForwardHTTPHeaders []string          `json:"forward_http_headers"`
-	SetHeaders         map[string]string `json:"additional_headers"`
-	ForceMethod        string            `json:"force_method"`
+	Only               []string                                     `json:"only"`
+	CheckSessionURL    string                                       `json:"check_session_url"`
+	PreserveQuery      bool                                         `json:"preserve_query"`
+	PreservePath       bool                                         `json:"preserve_path"`
+	ExtraFrom          string                                       `json:"extra_from"`
+	SubjectFrom        string                                       `json:"subject_from"`
+	PreserveHost       bool                                         `json:"preserve_host"`
+	ForwardHTTPHeaders []string                                     `json:"forward_http_headers"`
+	SetHeaders         map[string]string                            `json:"additional_headers"`
+	ForceMethod        string                                       `json:"force_method"`
+	HTTPClient         helper.HTTPClientConfig                      `json:"http_client"`
+	CSRF               *AuthenticatorCookieSessionCSRFConfiguration `json:"csrf"`
+}
+
+// AuthenticatorCookieSessionCSRFConfiguration mirrors upstream v26.4.30:
+// with csrf.enabled, the session cookie only authenticates same-origin
+// Fetch Metadata requests, GET/HEAD navigations, or requests whose Origin
+// is in TrustedOrigins. Everything else falls through to the next
+// authenticator, so a sibling subdomain cannot act with the victim's
+// cookie. The edge proxy must forward Origin and Sec-Fetch-* headers.
+type AuthenticatorCookieSessionCSRFConfiguration struct {
+	Enabled        bool     `json:"enabled"`
+	TrustedOrigins []string `json:"trusted_origins"`
 }
 
 func (a *AuthenticatorCookieSessionConfiguration) GetCheckSessionURL() string {
@@ -73,22 +85,21 @@ func (a *AuthenticatorCookieSessionConfiguration) GetForceMethod() string {
 	return a.ForceMethod
 }
 
+func (a *AuthenticatorCookieSessionConfiguration) GetHTTPClient() helper.HTTPClientConfig {
+	return a.HTTPClient
+}
+
 type AuthenticatorCookieSession struct {
-	d      dependencies
-	client *http.Client
+	d       dependencies
+	clients *helper.BoundedClientCache
 }
 
 var _ AuthenticatorForwardConfig = new(AuthenticatorCookieSessionConfiguration)
 
 func NewAuthenticatorCookieSession(d dependencies) *AuthenticatorCookieSession {
 	return &AuthenticatorCookieSession{
-		d: d,
-		client: &http.Client{
-			Transport: otelhttp.NewTransport(
-				http.DefaultTransport,
-				otelhttp.WithTracerProvider(d.Tracer(context.Background()).Provider()),
-			),
-		},
+		d:       d,
+		clients: helper.NewBoundedClientCache(),
 	}
 }
 
@@ -137,7 +148,18 @@ func (a *AuthenticatorCookieSession) Authenticate(r *http.Request, session *Auth
 		return errors.WithStack(ErrAuthenticatorNotResponsible)
 	}
 
-	body, err := forwardRequestToSessionStore(a.client, r, cf)
+	if cf.CSRF != nil && cf.CSRF.Enabled && !cookieSessionCSRFAllowed(r, cf.CSRF.TrustedOrigins) {
+		return errors.WithStack(ErrAuthenticatorNotResponsible)
+	}
+
+	client, err := a.clients.Get(cf.HTTPClient, func(rt http.RoundTripper) http.RoundTripper {
+		return otelhttp.NewTransport(rt, otelhttp.WithTracerProvider(a.d.Tracer(context.Background()).Provider()))
+	})
+	if err != nil {
+		return NewErrAuthenticatorMisconfigured(a, err)
+	}
+
+	body, err := forwardRequestToSessionStore(client, r, cf)
 	if err != nil {
 		return err
 	}
@@ -197,7 +219,7 @@ func forwardRequestToSessionStore(client *http.Client, r *http.Request, cf Authe
 		}
 		return json.RawMessage{}, errors.WithStack(helper.ErrUnauthorized())
 	case http.StatusOK:
-		body, err := io.ReadAll(res.Body)
+		body, err := helper.ReadBoundedBody(res, cf.GetHTTPClient())
 		if err != nil {
 			return json.RawMessage{}, errors.WithStack(herodot.ErrInternalServerError().WithReasonf("Unable to fetch cookie session context from remote: %+v", err))
 		}
@@ -250,4 +272,41 @@ func PrepareRequest(r *http.Request, cf AuthenticatorForwardConfig) (http.Reques
 		req.Header.Set(header.XForwardedHost, r.Host)
 	}
 	return req, nil
+}
+
+// cookieSessionCSRFAllowed implements the upstream v26.4.30 csrf semantics.
+// Sec-Fetch-Site is browser-asserted and cannot be spoofed by web content;
+// Origin is the fallback for clients without Fetch Metadata. A request
+// with neither header is not a browser request carrying ambient cookie
+// authority we can attribute, so it falls through (bearer_token can still
+// authenticate it).
+func cookieSessionCSRFAllowed(r *http.Request, trustedOrigins []string) bool {
+	origin := r.Header.Get("Origin")
+	for _, trusted := range trustedOrigins {
+		if origin != "" && origin == trusted {
+			return true
+		}
+	}
+
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "same-origin", "none":
+		return true
+	case "same-site", "cross-site":
+		// Only top-level GET/HEAD navigations may carry the cookie
+		// cross-origin; subresource/fetch requests must come from a
+		// trusted origin (checked above).
+		return (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+			r.Header.Get("Sec-Fetch-Mode") == "navigate"
+	case "":
+		// No Fetch Metadata: require a trusted Origin for anything but
+		// safe navigations we cannot distinguish, so only same-origin
+		// Origin (matching Host) passes here.
+		if origin == "" {
+			return false
+		}
+		u, err := url.Parse(origin)
+		return err == nil && u.Host != "" && u.Host == r.Host
+	default:
+		return false
+	}
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sync"
 	"text/template"
 	"time"
 
@@ -31,6 +32,7 @@ type AuthorizerRemoteJSONConfiguration struct {
 	Payload                          string                                  `json:"payload"`
 	ForwardResponseHeadersToUpstream []string                                `json:"forward_response_headers_to_upstream"`
 	Retry                            *AuthorizerRemoteJSONRetryConfiguration `json:"retry"`
+	HTTPClient                       helper.HTTPClientConfig                 `json:"http_client"`
 }
 
 type AuthorizerRemoteJSONRetryConfiguration struct {
@@ -47,19 +49,71 @@ func (c *AuthorizerRemoteJSONConfiguration) PayloadTemplateID() string {
 type AuthorizerRemoteJSON struct {
 	d dependencies
 
-	client *http.Client
-	t      *template.Template
+	clients map[string]*http.Client
+	mu      sync.Mutex
+	t       *template.Template
 }
 
 // NewAuthorizerRemoteJSON creates a new AuthorizerRemoteJSON.
 func NewAuthorizerRemoteJSON(d dependencies) *AuthorizerRemoteJSON {
-	client := httpx.NewResilientClient().StandardClient()
-	client.Transport = otelhttp.NewTransport(client.Transport)
 	return &AuthorizerRemoteJSON{
-		client: client,
-		t:      x.NewTemplate("remote_json"),
-		d:      d,
+		clients: map[string]*http.Client{},
+		t:       x.NewTemplate("remote_json"),
+		d:       d,
 	}
+}
+
+// clientFor builds (and caches) the bounded, retrying client for a config.
+// The Keto check path is internal: private IPs stay allowed unless the
+// operator explicitly sets http_client.allow_private_ips=false, in which
+// case allowed_private_hosts must carry the Keto host.
+func (a *AuthorizerRemoteJSON) clientFor(c *AuthorizerRemoteJSONConfiguration) (*http.Client, error) {
+	keyBytes, err := json.Marshal(c.HTTPClient)
+	if err != nil {
+		return nil, err
+	}
+	retry := c.Retry
+	if retry == nil {
+		retry = &AuthorizerRemoteJSONRetryConfiguration{}
+	}
+	key := fmt.Sprintf("%x|%s|%s", sha512.Sum512(keyBytes), retry.Timeout, retry.MaxWait)
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if client, ok := a.clients[key]; ok {
+		return client, nil
+	}
+
+	timeout, _, _, err := c.HTTPClient.Resolved()
+	if err != nil {
+		return nil, err
+	}
+	transport, err := helper.BoundedTransport(c.HTTPClient)
+	if err != nil {
+		return nil, err
+	}
+
+	opts := []httpx.ResilientOptions{}
+	if retry.MaxWait != "" {
+		maxWait, err := time.ParseDuration(retry.MaxWait)
+		if err != nil {
+			return nil, err
+		}
+		opts = append(opts, httpx.ResilientClientWithMaxRetryWait(maxWait))
+	}
+	if c.HTTPClient.Retries != nil {
+		opts = append(opts, httpx.ResilientClientWithMaxRetry(*c.HTTPClient.Retries))
+	}
+	if timeout > 0 {
+		opts = append(opts, httpx.ResilientClientWithConnectionTimeout(timeout))
+	}
+	resilient := httpx.NewResilientClient(opts...)
+	resilient.HTTPClient.Transport = transport
+	client := resilient.StandardClient()
+	client.Timeout = timeout
+	client.Transport = otelhttp.NewTransport(client.Transport)
+	a.clients[key] = client
+	return client, nil
 }
 
 // GetID implements the Authorizer interface.
@@ -134,11 +188,20 @@ func (a *AuthorizerRemoteJSON) Authorize(r *http.Request, session *authn.Authent
 		req.Header.Set(hdr, headerValue.String())
 	}
 
-	res, err := a.client.Do(req.WithContext(r.Context()))
+	client, err := a.clientFor(c)
+	if err != nil {
+		return NewErrAuthorizerMisconfigured(a, err)
+	}
+	res, err := client.Do(req.WithContext(r.Context()))
 	if err != nil {
 		return errors.WithStack(err)
 	}
 	defer func() { _ = res.Body.Close() }()
+	// Drain under the size cap: an oversized authorizer response fails
+	// closed instead of being ignored.
+	if _, err := helper.ReadBoundedBody(res, c.HTTPClient); err != nil {
+		return errors.WithStack(err)
+	}
 
 	if res.StatusCode == http.StatusTooManyRequests {
 		return errors.WithStack(helper.NewErrTooManyRequestsWithHeaders(res))
@@ -177,22 +240,21 @@ func (a *AuthorizerRemoteJSON) Config(config json.RawMessage) (*AuthorizerRemote
 		c.ForwardResponseHeadersToUpstream = []string{}
 	}
 
-	duration, err := time.ParseDuration(c.Retry.Timeout)
-	if err != nil {
-		return nil, err
+	if _, _, _, err := c.HTTPClient.Resolved(); err != nil {
+		return nil, NewErrAuthorizerMisconfigured(a, err)
 	}
-
-	maxWait, err := time.ParseDuration(c.Retry.MaxWait)
-	if err != nil {
-		return nil, err
+	if c.Retry != nil {
+		if c.Retry.Timeout != "" {
+			if _, err := time.ParseDuration(c.Retry.Timeout); err != nil {
+				return nil, err
+			}
+		}
+		if c.Retry.MaxWait != "" {
+			if _, err := time.ParseDuration(c.Retry.MaxWait); err != nil {
+				return nil, err
+			}
+		}
 	}
-	timeout := time.Millisecond * duration
-	client := httpx.NewResilientClient(
-		httpx.ResilientClientWithMaxRetryWait(maxWait),
-		httpx.ResilientClientWithConnectionTimeout(timeout),
-	).StandardClient()
-	client.Transport = otelhttp.NewTransport(client.Transport)
-	a.client = client
 
 	return &c, nil
 }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/mitchellh/copystructure"
 
+	"github.com/ory/oathkeeper/helper"
 	"github.com/ory/oathkeeper/pipeline"
 )
 
@@ -67,6 +68,7 @@ type AuthenticatorForwardConfig interface {
 	GetForwardHTTPHeaders() []string
 	GetSetHeaders() map[string]string
 	GetForceMethod() string
+	GetHTTPClient() helper.HTTPClientConfig
 }
 
 func (a *AuthenticationSession) SetHeader(key, val string) {

@@ -41,6 +41,7 @@ type AuthenticatorBearerTokenConfiguration struct {
 	ForwardHTTPHeaders  []string                    `json:"forward_http_headers"`
 	SetHeaders          map[string]string           `json:"additional_headers"`
 	ForceMethod         string                      `json:"force_method"`
+	HTTPClient          helper.HTTPClientConfig     `json:"http_client"`
 }
 
 func (a *AuthenticatorBearerTokenConfiguration) GetCheckSessionURL() string {
@@ -71,22 +72,21 @@ func (a *AuthenticatorBearerTokenConfiguration) GetForceMethod() string {
 	return a.ForceMethod
 }
 
+func (a *AuthenticatorBearerTokenConfiguration) GetHTTPClient() helper.HTTPClientConfig {
+	return a.HTTPClient
+}
+
 type AuthenticatorBearerToken struct {
-	d      dependencies
-	client *http.Client
+	d       dependencies
+	clients *helper.BoundedClientCache
 }
 
 var _ AuthenticatorForwardConfig = (*AuthenticatorBearerTokenConfiguration)(nil)
 
 func NewAuthenticatorBearerToken(d dependencies) *AuthenticatorBearerToken {
 	return &AuthenticatorBearerToken{
-		d: d,
-		client: &http.Client{
-			Transport: otelhttp.NewTransport(
-				http.DefaultTransport,
-				otelhttp.WithTracerProvider(d.Tracer(context.Background()).Provider()),
-			),
-		},
+		d:       d,
+		clients: helper.NewBoundedClientCache(),
 	}
 }
 
@@ -141,7 +141,14 @@ func (a *AuthenticatorBearerToken) Authenticate(r *http.Request, session *Authen
 		return errors.WithStack(ErrAuthenticatorNotResponsible)
 	}
 
-	body, err := forwardRequestToSessionStore(a.client, r, cf)
+	client, err := a.clients.Get(cf.HTTPClient, func(rt http.RoundTripper) http.RoundTripper {
+		return otelhttp.NewTransport(rt, otelhttp.WithTracerProvider(a.d.Tracer(context.Background()).Provider()))
+	})
+	if err != nil {
+		return NewErrAuthenticatorMisconfigured(a, err)
+	}
+
+	body, err := forwardRequestToSessionStore(client, r, cf)
 	if err != nil {
 		return err
 	}

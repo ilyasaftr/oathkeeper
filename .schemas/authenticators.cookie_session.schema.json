@@ -25,6 +25,60 @@
       "title": "Preserve Path",
       "type": "boolean",
       "description": "When set to true, any path specified in `check_session_url` will be preserved instead of overwriting the path with the path from the original request"
+    },
+    "http_client": {
+      "type": "object",
+      "title": "Outbound HTTP Client Bounds",
+      "description": "Bounds for outbound pipeline HTTP calls (upstream v26.4.4 http_client). Defaults: timeout 30s, max_response_bytes 5242880 (5 MiB), private IPs allowed for internal services; set allow_private_ips false to deny private/link-local destinations except loopback and allowed_private_hosts.",
+      "properties": {
+        "timeout": {
+          "type": "string",
+          "examples": [
+            "30s",
+            "unlimited"
+          ]
+        },
+        "max_response_bytes": {
+          "type": "integer",
+          "minimum": -1
+        },
+        "retries": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "allow_private_ips": {
+          "type": "boolean"
+        },
+        "allowed_private_hosts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_redirects": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "csrf": {
+      "type": "object",
+      "title": "CSRF / Fetch Metadata Protection",
+      "description": "With csrf.enabled, the session cookie only authenticates same-origin Fetch Metadata requests, GET/HEAD navigations, or requests whose Origin is in trusted_origins (upstream v26.4.30). The edge proxy must forward Origin and Sec-Fetch-* headers.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "trusted_origins": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      },
+      "additionalProperties": false
     }
   },
   "required": ["check_session_url"],
