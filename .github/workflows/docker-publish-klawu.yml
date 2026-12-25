@@ -138,10 +138,10 @@ jobs:
           echo "image=$image" >> "$GITHUB_OUTPUT"
 
       - name: Install cosign
-        uses: sigstore/cosign-installer@v4
+        uses: sigstore/cosign-installer@v4.1.4
 
       - name: Install syft
-        uses: anchore/sbom-action/download-syft@v0
+        uses: anchore/sbom-action/download-syft@v0.24.4
 
       - name: Generate SBOMs for merged image (per platform)
         run: |
@@ -177,7 +177,7 @@ jobs:
           done
 
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@v4.2.2
         with:
           subject-name: ${{ steps.merged.outputs.image }}
           subject-digest: ${{ steps.merged.outputs.digest }}
