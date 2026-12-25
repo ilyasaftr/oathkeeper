@@ -24,6 +24,7 @@ import (
 	_ "gocloud.dev/blob/s3blob"
 
 	"github.com/ory/herodot"
+	"github.com/ory/oathkeeper/helper"
 	"github.com/ory/x/httpx"
 	"github.com/ory/x/logrusx"
 	"github.com/ory/x/otelx"
@@ -64,17 +65,41 @@ func WithURLMux(mux *blob.URLMux) FetcherOption {
 //   - cancelAfter: If reached, the fetcher will stop waiting for responses and return an error.
 //   - waitForResponse: While the fetcher might stop waiting for responses, we will give the server more time to respond
 //     and add the keys to the registry unless waitForResponse is reached in which case we'll terminate the request.
+//
+// JWKS fetch bounds. A key set is small (an ML-DSA-87 public key is
+// ~3.5 KiB in JWK form), so 1 MiB is generous; the cap exists so a
+// hostile or broken JWKS endpoint cannot stream an unbounded body
+// into the decoder. Redirects and the overall timeout reuse the
+// C10 bounded client (helper.NewBoundedHTTPClient) around the
+// resilient transport, matching the pipeline handlers.
+const (
+	jwksFetchTimeout      = 15 * time.Second
+	jwksFetchMaxBodyBytes = 1 << 20
+	jwksFetchMaxRedirects = 3
+)
+
 func NewFetcherDefault(d dependencies, cancelAfter, ttl time.Duration, opts ...FetcherOption) *FetcherDefault {
+	maxRedirects := jwksFetchMaxRedirects
+	client, err := helper.NewBoundedHTTPClient(helper.HTTPClientConfig{
+		Timeout:          jwksFetchTimeout.String(),
+		MaxResponseBytes: jwksFetchMaxBodyBytes,
+		MaxRedirects:     &maxRedirects,
+	}, httpx.NewResilientClient(
+		httpx.ResilientClientWithConnectionTimeout(jwksFetchTimeout),
+	).StandardClient().Transport)
+	if err != nil {
+		// The config above is a compile-time constant shape; a
+		// failure here is a programming error, not operator input.
+		panic(err)
+	}
 	f := &FetcherDefault{
 		cancelAfter: cancelAfter,
 		l:           d.Logger(),
 		ttl:         ttl,
 		keys:        make(map[string]jose.JSONWebKeySet),
 		fetchedAt:   make(map[string]time.Time),
-		client: httpx.NewResilientClient(
-			httpx.ResilientClientWithConnectionTimeout(15 * time.Second),
-		).StandardClient(),
-		mux: blob.DefaultURLMux(),
+		client:      client,
+		mux:         blob.DefaultURLMux(),
 	}
 	for _, o := range opts {
 		o(f)
@@ -292,8 +317,25 @@ func (s *FetcherDefault) resolve(ctx context.Context, location url.URL) error {
 		)
 	}
 
+	// Bound every source (http, file, blob): read at most the cap
+	// plus one byte so an oversized set fails instead of decoding
+	// unbounded input.
+	body, err := io.ReadAll(io.LimitReader(reader, jwksFetchMaxBodyBytes+1))
+	if err == nil && int64(len(body)) > jwksFetchMaxBodyBytes {
+		err = fmt.Errorf("JSON Web Key Set exceeds %d bytes", jwksFetchMaxBodyBytes)
+	}
+	if err != nil {
+		return errors.WithStack(herodot.ErrInternalServerError().
+			WithReasonf(
+				`Unable to read JSON Web Keys from location "%s" because "%s".`,
+				location.String(),
+				err,
+			),
+		)
+	}
+
 	var set jose.JSONWebKeySet
-	if err := json.NewDecoder(reader).Decode(&set); err != nil {
+	if err := json.Unmarshal(body, &set); err != nil {
 		return errors.WithStack(herodot.ErrInternalServerError().
 			WithReasonf(
 				`Unable to decode JSON Web Keys from location "%s" because "%s".`,

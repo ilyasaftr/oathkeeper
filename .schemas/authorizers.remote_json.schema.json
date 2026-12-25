@@ -96,6 +96,16 @@
               "type": "string",
               "description": "PEM CA bundle used as the only trust root. Empty uses the system pool, which honors SSL_CERT_FILE.",
               "examples": ["/etc/internal-pki/ca-mldsa87.crt"]
+            },
+            "cert_file": {
+              "type": "string",
+              "description": "PEM client certificate presented to the endpoint for mTLS listeners (for example Keto native HTTPS with client_auth required). Must be set together with key_file; loaded when the transport is built.",
+              "examples": ["/etc/internal-pki/oathkeeper.crt"]
+            },
+            "key_file": {
+              "type": "string",
+              "description": "PEM private key for cert_file. Must be set together with cert_file.",
+              "examples": ["/etc/internal-pki/oathkeeper.key"]
             }
           },
           "additionalProperties": false

@@ -69,6 +69,13 @@ type HTTPClientTLSConfig struct {
 	// CAFile is a PEM CA bundle used as the only trust root. Empty
 	// uses the system pool, which honors SSL_CERT_FILE.
 	CAFile string `json:"ca_file,omitempty"`
+	// CertFile and KeyFile are the PEM client certificate and key
+	// presented to the endpoint, for mTLS listeners such as Keto's
+	// native HTTPS read/write ports once client_auth is required.
+	// Both must be set together; the pair is loaded (and fails
+	// closed) when the transport is built, never at first request.
+	CertFile string `json:"cert_file,omitempty"`
+	KeyFile  string `json:"key_file,omitempty"`
 }
 
 // httpClientCurves maps config curve names to Go curve IDs. Names are
@@ -89,8 +96,11 @@ func (t *HTTPClientTLSConfig) validate() error {
 	if t == nil {
 		return nil
 	}
-	if len(t.CurvePreferences) == 0 && t.MinVersion == "" && t.CAFile == "" {
-		return fmt.Errorf("http_client.tls must set at least one of curve_preferences, min_version, ca_file")
+	if len(t.CurvePreferences) == 0 && t.MinVersion == "" && t.CAFile == "" && t.CertFile == "" && t.KeyFile == "" {
+		return fmt.Errorf("http_client.tls must set at least one of curve_preferences, min_version, ca_file, cert_file/key_file")
+	}
+	if (t.CertFile == "") != (t.KeyFile == "") {
+		return fmt.Errorf("http_client.tls.cert_file and http_client.tls.key_file must be set together")
 	}
 	seen := make(map[string]bool, len(t.CurvePreferences))
 	mlkem := false
@@ -150,6 +160,13 @@ func (t *HTTPClientTLSConfig) tlsConfig(base *tls.Config) (*tls.Config, error) {
 				cfg.MinVersion = tls.VersionTLS13
 			}
 		}
+	}
+	if t.CertFile != "" {
+		pair, err := tls.LoadX509KeyPair(t.CertFile, t.KeyFile)
+		if err != nil {
+			return nil, fmt.Errorf("http_client.tls.cert_file/key_file: %w", err)
+		}
+		cfg.Certificates = []tls.Certificate{pair}
 	}
 	switch {
 	case t.CAFile != "":
